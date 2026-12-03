@@ -10,9 +10,10 @@ export function createTaskRunner(status, retry) {
       status.textContent = message("savePending");
       retry.hidden = true;
       try {
-        await task();
-        status.textContent = success ? message(success) : "";
-        status.hidden = !success;
+        const result = await task();
+        const statusKey = result?.statusKey ?? success;
+        status.textContent = statusKey ? message(statusKey) : "";
+        status.hidden = !statusKey;
         return true;
       } catch (error) {
         console.warn("Push My Tabs action failed:", error);

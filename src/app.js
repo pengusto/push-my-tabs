@@ -151,6 +151,10 @@ async function startApp(popup) {
         return;
       }
       if (!result?.ok) throw new Error(result?.error || "Command not completed");
+      if (result.feedback) {
+        const labels = { edge: "moveEdge", pinned: "movePinnedBoundary", group: "moveGroupBoundary", failed: "moveNotCompleted" };
+        return { statusKey: labels[result.feedback] };
+      }
       if (popup) window.close();
     }, { success: null, failure: "actionFailed" }));
     return row;

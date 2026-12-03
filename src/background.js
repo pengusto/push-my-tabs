@@ -6,6 +6,7 @@ const recentTabIds = [];
 let recentCycle = null;
 let windowCycle = null;
 let windowCommands = Promise.resolve();
+const moveFeedback = new Map();
 
 const tabTrackingReady = api.windows.getAll({ populate: true }).then((windows) => {
   for (const window of windows) {
@@ -50,7 +51,7 @@ api.runtime?.onMessage?.addListener((message, sender, sendResponse) => {
   (async () => {
     const target = Number.isInteger(message.targetTabId) ? await api.tabs.get(message.targetTabId) : sender.tab;
     const result = await executeCommand(message.command, target, true);
-    sendResponse(result?.needsConfirmation ? { ok: false, needsConfirmation: true } : { ok: true });
+    sendResponse(result?.needsConfirmation ? { ok: false, needsConfirmation: true } : { ok: true, ...(result?.feedback ? { feedback: result.feedback } : {}) });
   })().catch((error) => {
     console.warn("Could not run tab action:", error);
     sendResponse({ ok: false, error: error.message });
@@ -98,7 +99,7 @@ async function executeCommand(command, commandTab, fromUI = false) {
       if (target?.id && target.id !== activeTab.id) await api.tabs.update(target.id, { active: true }).catch(quiet);
     } else if (command === "move-first" || command === "move-last") {
       const index = command === "move-first" ? 0 : Math.max(0, tabs.length - 1);
-      if (index !== activeTab.index) await api.tabs.move(activeTab.id, { index }).catch(quiet);
+      return moveWithinStrip(activeTab, tabs, index, fromUI);
     } else if (command === "duplicate-tab") {
       if (api.tabs.duplicate) await api.tabs.duplicate(activeTab.id).catch(quiet);
     } else if (command === "toggle-pin") {
@@ -150,15 +151,71 @@ async function executeCommand(command, commandTab, fromUI = false) {
 
   if (action === "historyBack" || action === "historyForward") {
     await api.tabs[action === "historyBack" ? "goBack" : "goForward"](activeTab.id).catch(quiet);
+  } else if (action.startsWith("move")) {
+    const index = nextIndex(activeTab.index, offset, tabs.length, false);
+    return moveWithinStrip(activeTab, tabs, index, fromUI);
   } else if (tabs.length < 2) {
     return;
   } else if (action.startsWith("switch")) {
     const index = nextIndex(activeTab.index, offset, tabs.length, settings.wrapSwitching);
     const target = tabs[index];
     if (target?.id && target.id !== activeTab.id) await api.tabs.update(target.id, { active: true });
-  } else if (action.startsWith("move")) {
-    const index = nextIndex(activeTab.index, offset, tabs.length, false);
-    if (index !== activeTab.index) await api.tabs.move(activeTab.id, { index });
+  }
+}
+
+const moveMessage = { edge: "moveEdge", pinned: "movePinnedBoundary", group: "moveGroupBoundary", failed: "moveNotCompleted" };
+
+async function reportMove(tabId, feedback, fromUI) {
+  if (fromUI) return { feedback };
+  if (!api.action.setTitle || !api.i18n?.getMessage) return;
+  const previous = moveFeedback.get(tabId);
+  if (previous?.feedback === feedback) return;
+  clearTimeout(previous?.timer);
+  const marker = { feedback };
+  moveFeedback.set(tabId, marker);
+  await Promise.allSettled([
+    api.action.setTitle({ tabId, title: api.i18n.getMessage(moveMessage[feedback]) }),
+    api.action.setBadgeText({ tabId, text: "–" })
+  ]);
+  if (moveFeedback.get(tabId) !== marker) return;
+  marker.timer = setTimeout(async () => {
+    if (moveFeedback.get(tabId) !== marker) return;
+    moveFeedback.delete(tabId);
+    // Don't erase a later layout-confirmation badge.
+    if (await api.action.getBadgeText?.({ tabId }).catch(() => null) === "–") {
+      await api.action.setBadgeText({ tabId, text: "" }).catch(() => {});
+    }
+    await api.action.setTitle({ tabId, title: api.i18n.getMessage("actionTitle") }).catch(() => {});
+  }, 1800);
+  marker.timer?.unref?.();
+}
+
+async function moveWithinStrip(tab, tabs, index, fromUI) {
+  if (index === tab.index) return reportMove(tab.id, "edge", fromUI);
+  const target = tabs.find((candidate) => candidate.index === index);
+  if (target && typeof tab.pinned === "boolean" && typeof target.pinned === "boolean" && tab.pinned !== target.pinned) {
+    return reportMove(tab.id, "pinned", fromUI);
+  }
+
+  // Group IDs describe membership, not whether a group is collapsed. Only
+  // block known membership changes or insertion into the middle of a group.
+  if (target && Number.isInteger(tab.groupId) && Number.isInteger(target.groupId) && target.groupId !== tab.groupId) {
+    const beyond = tabs.find((candidate) => candidate.index === index + Math.sign(index - tab.index));
+    if (tab.groupId >= 0 || (target.groupId >= 0 && beyond?.groupId === target.groupId)) {
+      return reportMove(tab.id, "group", fromUI);
+    }
+  }
+
+  try {
+    const result = await api.tabs.move(tab.id, { index });
+    const moved = Array.isArray(result) ? result[0] : result;
+    if (!moved || !Number.isInteger(moved.index) || moved.index === tab.index) {
+      return reportMove(tab.id, "failed", fromUI);
+    }
+    // Same-window tabs.move preserves the active tab; don't steal focus
+    // by reactivating if the user selected something else during the call.
+  } catch {
+    return reportMove(tab.id, "failed", fromUI);
   }
 }
 

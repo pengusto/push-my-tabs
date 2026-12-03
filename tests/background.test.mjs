@@ -349,3 +349,57 @@ tabs[1].windowId = 7;
 await listener("recent-tab-quick-switch", { id: 10, windowId: 42 });
 assert.deepEqual(updates, [[77, { active: true }]]);
 assert.deepEqual(windowUpdates, []);
+
+// Movement distinguishes real constraints from a browser refusing the request.
+settings = { layoutMode: "horizontal", presetId: "adaptive" };
+lastFocusedWindowId = 42;
+function runMove(command, tabId) {
+  return new Promise((resolve) => runtimeListener({ type: "run-command", command, targetTabId: tabId }, {}, resolve));
+}
+
+setActive(0);
+assert.deepEqual(await runMove("move-first", 10), { ok: true, feedback: "edge" });
+assert.deepEqual(await runMove("arrow-up", 10), { ok: true, feedback: "edge" });
+setActive(2);
+assert.deepEqual(await runMove("move-last", 12), { ok: true, feedback: "edge" });
+assert.deepEqual(await runMove("arrow-down", 12), { ok: true, feedback: "edge" });
+assert.deepEqual(moves, []);
+
+setActive(1);
+tabs.forEach((tab, index) => { tab.pinned = index === 0; tab.groupId = -1; });
+assert.deepEqual(await runMove("arrow-up", 11), { ok: true, feedback: "pinned" });
+assert.deepEqual(moves, []);
+tabs[1].pinned = true;
+tabs[2].pinned = false;
+assert.deepEqual(await runMove("arrow-down", 11), { ok: true, feedback: "pinned" });
+assert.deepEqual(updates, [], "blocked moves never implicitly pin, unpin, or activate");
+
+setActive(0);
+tabs.forEach((tab, index) => { tab.pinned = false; tab.groupId = index ? 35 : -1; });
+assert.deepEqual(await runMove("arrow-down", 10), { ok: true, feedback: "group" });
+assert.deepEqual(moves, []);
+tabs[0].groupId = 35;
+let result = "success";
+chrome.tabs.move = async (id, properties) => {
+  moves.push([id, properties]);
+  if (result === "error") throw Error("editing tabs is temporarily disabled");
+  if (result === "empty") return [];
+  const tab = tabs.find((entry) => entry.id === id);
+  return { ...tab, index: properties.index };
+};
+assert.deepEqual(await runMove("arrow-down", 10), { ok: true });
+assert.deepEqual(moves.at(-1), [10, { index: 1 }], "moves within one group remain enabled");
+assert.deepEqual(updates, [], "successful same-window moves leave native activation intact");
+
+setActive(1);
+result = "error";
+assert.deepEqual(await runMove("arrow-up", 11), { ok: true, feedback: "failed" });
+result = "empty";
+assert.deepEqual(await runMove("arrow-down", 11), { ok: true, feedback: "failed" });
+assert.equal(moves.length, 2, "unknown group metadata does not pretend a group boundary exists");
+let titles = [];
+chrome.i18n = { getMessage: (key) => key };
+chrome.action.setTitle = async ({ title }) => titles.push(title);
+await listener("move-first", { id: 11, windowId: 42 });
+await listener("move-first", { id: 11, windowId: 42 });
+assert.deepEqual(titles, ["moveNotCompleted"], "keyboard boundary feedback does not repeat while displayed");
