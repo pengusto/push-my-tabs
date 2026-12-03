@@ -16,6 +16,8 @@ All notable user-facing changes to Push My Tabs are documented here.
 
 ### Added
 
+- Limit TabLoop to the current window with an optional scope setting.
+
 - Add an optional GitHub Sponsors link in the repository and README translations.
 
 ## 1.3.4 - 2026-10-26

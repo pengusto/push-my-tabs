@@ -316,3 +316,36 @@ try {
   await listener("duplicate-tab"); // Keyboard races remain quiet.
 } finally { console.warn = savedWarn; chrome.tabs.duplicate = originalDuplicate; }
 console.log("background command and acknowledged UI-action checks passed");
+
+// Current-window TabLoop anchors to the command tab even with stale focus.
+settings = { ...settings, tabLoopScope: "window" };
+setActive(0, 5);
+tabs[1].windowId = 7;
+lastFocusedWindowId = 99;
+await activatedListener({ tabId: 14, windowId: 42 });
+await activatedListener({ tabId: 13, windowId: 42 });
+await activatedListener({ tabId: 11, windowId: 7 });
+await activatedListener({ tabId: 12, windowId: 42 });
+await activatedListener({ tabId: 10, windowId: 42 });
+await listener("recent-tab-switch", { id: 10, windowId: 42 });
+assert.deepEqual(updates, [[12, { active: true }]]);
+assert.deepEqual(windowUpdates, []);
+
+// A frozen-cycle candidate closes; next forward skips it. Reverse remains local.
+tabs = tabs.filter(({ id }) => id !== 13);
+await removedListener(13, { isWindowClosing: false, windowId: 42 });
+await listener("recent-tab-switch", { id: 12, windowId: 42 });
+await listener("recent-tab-switch-reverse", { id: 14, windowId: 42 });
+assert.deepEqual(updates.map(([id]) => id), [12, 14, 12]);
+assert.deepEqual(windowUpdates, []);
+
+// A new/untracked tab remains eligible while cold tracking history is sparse.
+setActive(0, 1);
+tabs.push({ id: 77, index: 1, windowId: 42, active: false, lastAccessed: Date.now() });
+await listener("recent-tab-quick-switch", { id: 10, windowId: 42 });
+assert.deepEqual(updates, [[77, { active: true }]]);
+// Moving the other tab out of the window leaves a no-op, even with other MRU tabs.
+tabs[1].windowId = 7;
+await listener("recent-tab-quick-switch", { id: 10, windowId: 42 });
+assert.deepEqual(updates, [[77, { active: true }]]);
+assert.deepEqual(windowUpdates, []);

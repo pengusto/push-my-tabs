@@ -20,6 +20,10 @@
     </section>
     <section class="view" data-page="tabloop" hidden aria-labelledby="view-heading">
       <p data-i18n="recentTabsHelp"></p>
+      <label class="field"><span data-i18n="tabLoopScope"></span><select id="tabloop-scope">
+        <option value="all" data-i18n="tabLoopScopeAll"></option>
+        <option value="window" data-i18n="tabLoopScopeWindow"></option>
+      </select></label>
       <div id="recent-actions" class="action-list"></div>
       <p id="single-tab-help" class="quiet" data-i18n="singleTabHelp" hidden></p>
       <button id="setup-recent" class="text-button" type="button" data-go="shortcuts" data-group="recent-shortcuts"><span data-icon="edit"></span><span data-i18n="changeShortcuts"></span></button>

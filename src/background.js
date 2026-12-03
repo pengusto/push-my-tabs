@@ -4,6 +4,8 @@ import { COMMANDS, HISTORY_COMMANDS, nextIndex, RECENT_TAB_COMMANDS, selectedAct
 const activeTabs = new Map();
 const recentTabIds = [];
 let recentCycle = null;
+let windowCycle = null;
+let windowCommands = Promise.resolve();
 
 const tabTrackingReady = api.windows.getAll({ populate: true }).then((windows) => {
   for (const window of windows) {
@@ -59,7 +61,16 @@ api.runtime?.onMessage?.addListener((message, sender, sendResponse) => {
 async function executeCommand(command, commandTab, fromUI = false) {
   const quiet = (error) => { if (fromUI) throw error; };
   if (RECENT_TAB_COMMANDS.includes(command)) {
-    await switchRecentTab(command);
+    const { tabLoopScope } = await loadSettings();
+    if (tabLoopScope === "window") {
+      recentCycle = null;
+      const next = windowCommands.then(() => switchWindowTab(command, commandTab));
+      windowCommands = next.catch(() => {});
+      await next;
+    } else {
+      windowCycle = null;
+      await switchRecentTab(command);
+    }
     return;
   }
 
@@ -186,4 +197,46 @@ async function switchRecentTab(command) {
   if (!target?.id) return;
   await api.tabs.update(target.id, { active: true });
   if (target.windowId != null) await api.windows.update(target.windowId, { focused: true });
+}
+
+// Keep a frozen MRU cycle like the global mode, but validate membership on
+// every press: tabs can close or move and the originating window can change.
+async function switchWindowTab(command, commandTab) {
+  await tabTrackingReady;
+  const { window, tabs, activeTab } = await currentContext(commandTab).catch(() => ({}));
+  if (window?.id == null || !activeTab?.id) return;
+  const localTabs = tabs.filter((tab) => tab.id != null && tab.windowId === window.id);
+  if (!localTabs.some((tab) => tab.id === activeTab.id) || localTabs.length < 2) {
+    windowCycle = null;
+    return;
+  }
+  const now = Date.now();
+  const quick = command === "recent-tab-quick-switch";
+  const family = quick ? "quick" : "normal";
+  if (!windowCycle || windowCycle.windowId !== window.id || windowCycle.family !== family
+      || now - windowCycle.lastUsed > (quick ? 250 : 1000)
+      || windowCycle.ids[windowCycle.index] !== activeTab.id) {
+    const eligible = new Set(localTabs.map(({ id }) => id));
+    const fallback = [...localTabs].sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
+    const ids = [...new Set([activeTab.id, ...recentTabIds.filter((id) => eligible.has(id)),
+      ...fallback.map(({ id }) => id)])];
+    windowCycle = { windowId: window.id, family, ids, index: 0, lastUsed: now };
+  }
+
+  const cycle = windowCycle;
+  cycle.lastUsed = now;
+  const direction = command === "recent-tab-switch-reverse" ? -1 : 1;
+  for (let offset = 1; offset < cycle.ids.length; offset++) {
+    const index = (cycle.index + direction * offset + cycle.ids.length) % cycle.ids.length;
+    const id = cycle.ids[index];
+    const target = await api.tabs.get(id).catch(() => null);
+    if (!target || target.windowId !== window.id) continue;
+    try {
+      await api.tabs.update(id, { active: true });
+    } catch {
+      continue; // Closed between the lookup and activation.
+    }
+    cycle.index = index;
+    return;
+  }
 }

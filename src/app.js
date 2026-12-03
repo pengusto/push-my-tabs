@@ -122,6 +122,11 @@ async function startApp(popup) {
     if (COMMANDS.includes(command.name)) return message(ACTIONS[selectedAction(settings, effectiveLayout(), command.name)]);
     return recentLabels[command.name] ? message(recentLabels[command.name]) : command.description;
   }
+  function recentTabCount() {
+    return settings.tabLoopScope === "window"
+      ? tabs.filter((tab) => tab.windowId === browserWindow.id).length
+      : totalTabs;
+  }
   function actionRow(command) {
     const row = document.createElement("button");
     row.type = "button";
@@ -133,7 +138,7 @@ async function startApp(popup) {
     name.textContent = commandLabel(command);
     row.append(name, keycap(command.shortcut));
     const isDirection = COMMANDS.includes(command.name);
-    row.disabled = !activeTab || (isDirection && (needsConfirmation() || selectedAction(settings, effectiveLayout(), command.name) === "none")) || (RECENT_TAB_COMMANDS.includes(command.name) && totalTabs < 2);
+    row.disabled = !activeTab || (isDirection && (needsConfirmation() || selectedAction(settings, effectiveLayout(), command.name) === "none")) || (RECENT_TAB_COMMANDS.includes(command.name) && recentTabCount() < 2);
     row.addEventListener("click", () => run(async () => {
       const result = await api.runtime.sendMessage({ type: "run-command", command: command.name, targetTabId: activeTab?.id });
       if (result?.needsConfirmation) {
@@ -157,7 +162,7 @@ async function startApp(popup) {
     $("#quick-actions").replaceChildren(...[...TAB_CREATION_COMMANDS, ...HISTORY_COMMANDS, ...TAB_ACTION_COMMANDS].map((name) => byName.get(name)).filter(Boolean).map(actionRow));
     const count = COMMANDS.filter((name) => byName.get(name)?.shortcut).length;
     $("#direction-shortcut-status").textContent = `${message("currentMapping")}: ${count}/${COMMANDS.length}`;
-    $("#single-tab-help").hidden = totalTabs >= 2;
+    $("#single-tab-help").hidden = recentTabCount() >= 2;
     const preview = needsConfirmation() ? suggestLayout() : detection.layout;
     const status = layoutStatusText(settings, detection, preview);
     for (const id of ["#detected", "#layout-source"]) {
@@ -416,6 +421,8 @@ async function startApp(popup) {
     });
   }
   saveSetting($("#preset"), "presetId");
+  $("#tabloop-scope").value = settings.tabLoopScope;
+  saveSetting($("#tabloop-scope"), "tabLoopScope");
   for (const layout of ["horizontal", "vertical"]) {
     const mapping = $(`[data-mapping="${layout}"]`);
     for (const command of COMMANDS) {
