@@ -6,6 +6,8 @@ All notable user-facing changes to Push My Tabs are documented here.
 
 ### Fixed
 
+- Keep the chosen left/right close direction correct after reordering tabs or moving a neighbor between windows.
+
 - When Brave cannot provide tab orientation, choose tabs on top (recommended) or at the side with one click in the popup. No default is saved for you.
 
 - Show a short result when a tab move reaches the strip edge, a pinned boundary, or a tab group boundary.

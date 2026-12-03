@@ -20,6 +20,9 @@ let windowFocused = true;
 let lastFocusedWindowId = 42;
 let activatedListener;
 let removedListener;
+let movedListener;
+let attachedListener;
+let detachedListener;
 
 globalThis.chrome = {
   action: {
@@ -48,6 +51,9 @@ globalThis.chrome = {
     },
     onActivated: { addListener: (value) => { activatedListener = value; } },
     onRemoved: { addListener: (value) => { removedListener = value; } },
+    onMoved: { addListener: (value) => { movedListener = value; } },
+    onAttached: { addListener: (value) => { attachedListener = value; } },
+    onDetached: { addListener: (value) => { detachedListener = value; } },
     query: async ({ windowId }) => tabs.filter((tab) => windowId === 42),
     goBack: async (id) => history.push([id, "back"]),
     goForward: async (id) => history.push([id, "forward"]),
@@ -444,3 +450,51 @@ try {
   Date.now = originalNow;
   expiring.disconnect();
 }
+
+async function closeReordered({ direction, moveId = 11, toIndex = 2, closing = false, initialIndex = 1, pinned = false }) {
+  setActive(initialIndex, 4);
+  if (pinned) {
+    // Movement stays in its legal browser segment; selecting a neighbor can
+    // cross the pinned/group boundary without modifying either relationship.
+    tabs[0].pinned = tabs[1].pinned = true;
+    tabs[2].pinned = tabs[3].pinned = false;
+    tabs[2].groupId = tabs[3].groupId = 7;
+  }
+  const activeId = tabs.find(tab => tab.active).id;
+  await activatedListener({ tabId: activeId, windowId: 42 });
+  const fromIndex = tabs.findIndex(tab => tab.id === moveId);
+  const updated = [...tabs];
+  updated.splice(toIndex, 0, ...updated.splice(fromIndex, 1));
+  // Browser-returned snapshots are not live: reindex fresh tab objects.
+  tabs = updated.map((tab, index) => ({ ...tab, index }));
+  movedListener(moveId, { fromIndex, toIndex, windowId: 42 });
+  return closeFixture(activeId, direction, closing);
+}
+async function closeFixture(activeId, direction, closing = false) {
+  tabs = tabs.filter(tab => tab.id !== activeId).map((tab, index) => ({ ...tab, index }));
+  updates.length = 0;
+  settings.closeDirection = direction;
+  await removedListener(activeId, { isWindowClosing: closing, windowId: 42 });
+  return [...updates];
+}
+assert.deepEqual(await closeReordered({ direction: "forward" }), [[13, { active: true }]]);
+assert.deepEqual(await closeReordered({ direction: "backward" }), [[12, { active: true }]]);
+assert.deepEqual(await closeReordered({ direction: "forward", moveId: 10, toIndex: 2 }), [[12, { active: true }]], "neighbor crosses active moving forward");
+assert.deepEqual(await closeReordered({ direction: "backward", moveId: 13, toIndex: 0 }), [[10, { active: true }]], "neighbor crosses active moving backward");
+assert.deepEqual(await closeReordered({ direction: "forward", moveId: 10, toIndex: 0 }), [[12, { active: true }]], "a move that does not cross the active position leaves it unchanged");
+assert.deepEqual(await closeReordered({ direction: "forward", toIndex: 3 }), [], "no right neighbor");
+assert.deepEqual(await closeReordered({ direction: "backward", toIndex: 0 }), [], "no left neighbor");
+assert.deepEqual(await closeReordered({ direction: "browser" }), [], "the Browser default never overrides native selection");
+assert.deepEqual(await closeReordered({ direction: "backward", closing: true }), [], "window close does not activate another tab");
+assert.deepEqual(await closeReordered({ direction: "forward", pinned: true, moveId: 10, toIndex: 1 }), [[10, { active: true }]], "reorder within pinned tabs keeps the real next neighbor");
+assert.deepEqual(await closeReordered({ direction: "forward", pinned: true, moveId: 11, toIndex: 1 }), [[12, { active: true }]], "may select across the existing pinned/group boundary without editing either");
+setActive(1, 4);
+await activatedListener({ tabId: 11, windowId: 42 });
+tabs = tabs.filter(tab => tab.id !== 10).map((tab, index) => ({ ...tab, index }));
+detachedListener(10, { oldWindowId: 42, oldPosition: 0 });
+assert.deepEqual(await closeFixture(11, "forward"), [[12, { active: true }]], "detaching before the active tab shifts left");
+setActive(1, 4);
+await activatedListener({ tabId: 11, windowId: 42 });
+tabs = [{ id: 20, windowId: 42, active: false }, ...tabs].map((tab, index) => ({ ...tab, index }));
+attachedListener(20, { newWindowId: 42, newPosition: 0 });
+assert.deepEqual(await closeFixture(11, "backward"), [[10, { active: true }]], "attaching before the active tab shifts right");

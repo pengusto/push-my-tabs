@@ -28,19 +28,45 @@ api.tabs.onActivated.addListener(async ({ tabId, windowId }) => {
   rememberTab(tabId);
 });
 
+// A same-window move only dispatches for the tab moved directly. Update the
+// active tab's cached position even when a neighbor crosses it.
+api.tabs.onMoved?.addListener((tabId, { windowId, fromIndex, toIndex }) => {
+  const active = activeTabs.get(windowId);
+  if (!active) return;
+  if (active.id === tabId) active.index = toIndex;
+  else if (fromIndex < active.index && active.index <= toIndex) active.index--;
+  else if (toIndex <= active.index && active.index < fromIndex) active.index++;
+});
+
+// Cross-window moves dispatch detach/attach instead of onMoved. A moved
+// active tab stops being tracked in its old window; normal activation picks
+// up the successor and, when selected, the moved tab in its destination.
+api.tabs.onDetached?.addListener((tabId, { oldWindowId, oldPosition }) => {
+  const active = activeTabs.get(oldWindowId);
+  if (active?.id === tabId) activeTabs.delete(oldWindowId);
+  else if (active && oldPosition < active.index) active.index--;
+});
+api.tabs.onAttached?.addListener((tabId, { newWindowId, newPosition }) => {
+  const active = activeTabs.get(newWindowId);
+  if (active?.id === tabId) active.index = newPosition;
+  else if (active && newPosition <= active.index) active.index++;
+});
+
 api.tabs.onRemoved.addListener(async (tabId, { isWindowClosing, windowId }) => {
   const recentIndex = recentTabIds.indexOf(tabId);
   if (recentIndex !== -1) recentTabIds.splice(recentIndex, 1);
   recentCycle = null;
   const closedTab = activeTabs.get(windowId);
-  if (isWindowClosing || closedTab?.id !== tabId) return;
+  if (isWindowClosing || closedTab?.id === tabId) activeTabs.delete(windowId);
+  if (isWindowClosing || closedTab?.id !== tabId || !Number.isInteger(closedTab.index)) return;
+  const closedIndex = closedTab.index;
 
   const { closeDirection } = await loadSettings();
   if (closeDirection === "browser") return;
 
-  const tabs = await api.tabs.query({ windowId });
-  const target = tabs.find(({ index }) => index === closedTab.index - (closeDirection === "backward" ? 1 : 0));
-  if (target?.id) await api.tabs.update(target.id, { active: true });
+  const tabs = await api.tabs.query({ windowId }).catch(() => []);
+  const target = tabs.find(({ index }) => index === closedIndex - (closeDirection === "backward" ? 1 : 0));
+  if (target?.id != null) await api.tabs.update(target.id, { active: true }).catch(() => {});
 });
 
 const uiCommands = [...COMMANDS, ...RECENT_TAB_COMMANDS, ...HISTORY_COMMANDS, ...TAB_CREATION_COMMANDS, ...TAB_ACTION_COMMANDS];
