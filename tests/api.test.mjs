@@ -109,3 +109,23 @@ assert.deepEqual(await layoutDetection(browserWindow, { width: 1156, height: 784
 "a nearby horizontal hint cannot mask a clear vertical estimate");
 
 console.log("settings and conservative cross-site layout checks passed");
+
+// A collapsed vertical strip and a horizontal strip with a sidebar are not
+// reliably distinguishable. Brave must never trust stale geometry profiles.
+const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+const browserBrands = [{ brand: "Chromium" }, { brand: "Brave" }];
+for (const navigator of [
+  { brave: { isBrave: async () => true } },
+  { userAgentData: { brands: browserBrands } },
+]) {
+  Object.defineProperty(globalThis, "navigator", { value: navigator, configurable: true });
+  for (const width of [1468, 1156]) {
+    assert.deepEqual(await layoutDetection(browserWindow, { ...active, width }, shared), {
+      layout: null, confidence: "uncertain", key: null
+    });
+  }
+}
+Object.defineProperty(globalThis, "navigator", { value: { brave: { isBrave: async () => { throw Error("masked"); } } }, configurable: true });
+assert.equal((await layoutDetection(browserWindow, active, shared)).confidence, "remembered");
+if (originalNavigator) Object.defineProperty(globalThis, "navigator", originalNavigator);
+else delete globalThis.navigator;

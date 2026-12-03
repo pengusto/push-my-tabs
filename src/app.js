@@ -69,8 +69,9 @@ async function startApp(popup) {
     context = { window: {}, tabs: [], activeTab: null };
   }
   let { window: browserWindow, activeTab, tabs } = context;
+  const suggestLayout = () => detection.key ? recommendedAmbiguousLayout(browserWindow, activeTab) : null;
   let detection = await layoutDetection(browserWindow, activeTab, settings);
-  let chosenLayout = detection.confidence === "uncertain" ? recommendedAmbiguousLayout(browserWindow, activeTab) : detection.layout;
+  let chosenLayout = detection.confidence === "uncertain" ? suggestLayout() : detection.layout;
   chosenLayout ??= settings.layoutMode === "auto" ? "horizontal" : settings.layoutMode;
   let totalTabs = tabs.length;
   try { totalTabs = (await api.windows.getAll({ populate: true })).reduce((sum, win) => sum + (win.tabs?.length ?? 0), 0); } catch { /* Current-window count remains usable. */ }
@@ -157,18 +158,18 @@ async function startApp(popup) {
     const count = COMMANDS.filter((name) => byName.get(name)?.shortcut).length;
     $("#direction-shortcut-status").textContent = `${message("currentMapping")}: ${count}/${COMMANDS.length}`;
     $("#single-tab-help").hidden = totalTabs >= 2;
-    const preview = needsConfirmation() ? recommendedAmbiguousLayout(browserWindow, activeTab) : detection.layout;
+    const preview = needsConfirmation() ? suggestLayout() : detection.layout;
     const status = layoutStatusText(settings, detection, preview);
     for (const id of ["#detected", "#layout-source"]) {
       $(id).replaceChildren(icon(effectiveLayout() === "vertical" ? "vertical" : "navigation"), document.createTextNode(status));
     }
     $("#confirmation-notice").hidden = !needsConfirmation();
     $("#mapping-context").textContent = preview ? message("mappingPreview", message(preview === "vertical" ? "layoutVertical" : "layoutHorizontal")) : message("layoutNeedsConfirmation");
-    $("#estimated-help").hidden = settings.layoutMode !== "auto" || !["confident", "uncertain"].includes(detection.confidence);
+    $("#estimated-help").hidden = settings.layoutMode !== "auto" || !detection.key || !["confident", "uncertain"].includes(detection.confidence);
   }
   async function redetect() {
     detection = await layoutDetection(browserWindow, activeTab, settings);
-    chosenLayout = settings.layoutMode !== "auto" ? settings.layoutMode : detection.confidence === "uncertain" ? recommendedAmbiguousLayout(browserWindow, activeTab) : detection.layout;
+    chosenLayout = settings.layoutMode !== "auto" ? settings.layoutMode : detection.confidence === "uncertain" ? suggestLayout() : detection.layout;
     chosenLayout ??= "horizontal";
     renderActions();
     renderLayout();

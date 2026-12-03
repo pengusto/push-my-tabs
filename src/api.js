@@ -41,6 +41,16 @@ export async function detectedLayout(window, activeTab) {
   return (await layoutDetection(window, activeTab)).layout;
 }
 
+async function isBrave(navigator = globalThis.navigator) {
+  // The brand identifies the browser, not the orientation of its tab strip.
+  if (navigator?.userAgentData?.brands?.some(({ brand }) => brand === "Brave")) return true;
+  try {
+    return await navigator?.brave?.isBrave?.() === true;
+  } catch {
+    return false;
+  }
+}
+
 export async function layoutDetection(window, activeTab, settings = DEFAULT_SETTINGS) {
   let zen = false;
   let nativeFailed = false;
@@ -59,6 +69,11 @@ export async function layoutDetection(window, activeTab, settings = DEFAULT_SETT
       nativeFailed = true;
     }
   }
+
+  // Brave's collapsed (or hidden) vertical strip and its unrelated sidebars
+  // can look like the opposite layout through viewport dimensions alone.
+  // A null key makes the existing confirmation save a global manual choice.
+  if (await isBrave()) return { layout: null, confidence: "uncertain", key: null };
 
   const key = geometryKey(window, activeTab);
   if (!key) return { layout: null, confidence: "uncertain", key: null };

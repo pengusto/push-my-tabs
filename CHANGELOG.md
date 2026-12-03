@@ -4,6 +4,10 @@ All notable user-facing changes to Push My Tabs are documented here.
 
 ## Unreleased
 
+### Fixed
+
+- Ask for an explicit layout on Brave instead of letting collapsed vertical tabs or a sidebar reverse directional shortcuts.
+
 ### Changed
 
 - Bring back a richer purple Matrix background, with a pause control and reduced-motion support.
