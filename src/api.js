@@ -125,7 +125,7 @@ export async function listRecentChoices(context, scope) {
   return windows.flatMap(({ id, type, tabs = [] }) =>
     type && type !== "normal" ? [] : tabs.filter((tab) => tab.id != null && tab.id !== activeTab.id
       && Boolean(tab.incognito) === Boolean(activeTab.incognito))
-      .map((tab) => ({ id: tab.id, windowId: id, title: tab.title, lastAccessed: tab.lastAccessed ?? 0 })))
+      .map((tab) => ({ id: tab.id, windowId: id, index: tab.index, title: tab.title, lastAccessed: tab.lastAccessed ?? 0 })))
     .sort((a, b) => b.lastAccessed - a.lastAccessed);
 }
 

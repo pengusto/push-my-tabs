@@ -137,5 +137,8 @@
   "shortcutPracticeEnded": {"message": "Test beendet. Die Kürzel funktionieren wieder normal."},
   "shortcutPracticeUnavailable": {"message": "Der Test konnte nicht gestartet werden oder die Verbindung ist unterbrochen. Versuche es in den vollständigen Einstellungen erneut."},
   "layoutTabsOnTopRecommended": {"message": "Tabs oben (empfohlen)"},
-  "layoutTabsAtSide": {"message": "Tabs an der Seite"}
+  "layoutTabsAtSide": {"message": "Tabs an der Seite"},
+  "recentChooserThisWindow": {"message": "Dieses Fenster"},
+  "recentChooserOtherWindow": {"message": "Anderes Fenster $POSITION$", "placeholders": {"position": {"content": "$1"}}},
+  "recentChooserListPosition": {"message": "Listenplatz $POSITION$", "placeholders": {"position": {"content": "$1"}}}
 }

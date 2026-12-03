@@ -33,6 +33,8 @@ All notable user-facing changes to Push My Tabs are documented here.
 ## 1.3.4 - 2026-10-26
 ### Improved
 
+- Show the window and real strip position in the recent-tab chooser so untitled and same-title tabs are easier to distinguish.
+
 - Mark shortcuts supplied at installation separately from optional recommendations and current assignments.
 - Arrange shortcut functions in two compact columns, falling back to one column in narrow views.
 - Show each command's assigned/unassigned state and optional recommendation on Chrome and Firefox, with a live assignment count and TabLoop shortcuts first.

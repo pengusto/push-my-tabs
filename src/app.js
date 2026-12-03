@@ -557,12 +557,32 @@ async function startApp(popup) {
       const generation = ++chooserGeneration;
       let selecting = false;
       const currentRequest = () => chooser.open && generation === chooserGeneration;
+      // Number only the eligible windows in this opening of the chooser.
+      // Browser window IDs never appear in the UI or get persisted.
+      const otherWindows = new Map();
       choices.replaceChildren(...candidates.map((candidate, index) => {
         const button = document.createElement("button");
         button.className = "action-row";
         button.type = "button";
-        const label = message("recentChooserPosition", [String(index + 1)]);
-        button.textContent = candidate.title ? `${label}: ${candidate.title}` : label;
+        const here = candidate.windowId === current.window.id;
+        if (!here && !otherWindows.has(candidate.windowId)) otherWindows.set(candidate.windowId, otherWindows.size + 1);
+        const windowLabel = here ? message("recentChooserThisWindow")
+          : message("recentChooserOtherWindow", String(otherWindows.get(candidate.windowId)));
+        const hasIndex = Number.isInteger(candidate.index) && candidate.index >= 0;
+        const position = hasIndex
+          ? message("recentChooserPosition", String(candidate.index + 1))
+          : message("recentChooserListPosition", String(index + 1));
+        const title = candidate.title?.trim();
+        if (title) {
+          const label = document.createElement("bdi");
+          label.className = "recent-chooser-title";
+          label.textContent = title;
+          button.append(label);
+        }
+        const detail = document.createElement("span");
+        detail.className = "recent-chooser-context";
+        detail.textContent = `${windowLabel} · ${position}`;
+        button.append(detail);
         button.addEventListener("click", async () => {
           if (selecting) return;
           selecting = true;

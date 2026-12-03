@@ -137,5 +137,8 @@
   "shortcutPracticeEnded": {"message": "Test ended. Shortcuts work normally."},
   "shortcutPracticeUnavailable": {"message": "Could not start or keep the test connected. Open full settings and try again."},
   "layoutTabsOnTopRecommended": {"message": "Tabs on top (recommended)"},
-  "layoutTabsAtSide": {"message": "Tabs at the side"}
+  "layoutTabsAtSide": {"message": "Tabs at the side"},
+  "recentChooserThisWindow": {"message": "This window"},
+  "recentChooserOtherWindow": {"message": "Other window $POSITION$", "placeholders": {"position": {"content": "$1"}}},
+  "recentChooserListPosition": {"message": "List item $POSITION$", "placeholders": {"position": {"content": "$1"}}}
 }

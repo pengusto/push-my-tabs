@@ -145,6 +145,8 @@ try {
       await cp.evaluate((kind) => {
         const api = globalThis[kind === "firefox" ? "browser" : "chrome"];
         __tabs[1].title = "Second";
+        __tabs[1].index = 1;
+        __tabs[2].index = 2;
         __tabs[1].lastAccessed = 50;
         __tabs[2].lastAccessed = 20;
         api.windows.getAll = async () => [{ id: 1, tabs: __tabs }, { id: 2, tabs: [{ id: 40, windowId: 2, title: "Other window", lastAccessed: 100 }] }];
@@ -156,17 +158,17 @@ try {
       const chooser = cp.locator("#recent-chooser");
       await opener.focus();
       await cp.keyboard.press("Enter");
-      assert.deepEqual(await chooser.locator(".action-row").allTextContents(), ["Tab 1: Second", "Tab 2"]);
-      assert.equal(await cp.evaluate(() => document.activeElement.textContent), "Tab 1: Second");
+      assert.deepEqual(await chooser.locator(".action-row").allTextContents(), ["SecondThis window · Tab 2", "This window · Tab 3"]);
+      assert.equal(await cp.evaluate(() => document.activeElement.textContent), "SecondThis window · Tab 2");
       await cp.keyboard.press("ArrowDown");
-      assert.equal(await cp.evaluate(() => document.activeElement.textContent), "Tab 2");
+      assert.equal(await cp.evaluate(() => document.activeElement.textContent), "This window · Tab 3");
       await cp.keyboard.press("Escape");
       await chooser.waitFor({ state: "hidden" });
       await cp.waitForFunction(() => document.activeElement.id === "open-recent-chooser");
       assert.deepEqual(await cp.evaluate(() => __messages), [], "opening, moving focus and cancelling never activates a browser tab");
       await cp.keyboard.press("Enter");
       await chooser.waitFor({ state: "visible" });
-      await cp.waitForFunction(() => document.activeElement.textContent === "Tab 1: Second");
+      await cp.waitForFunction(() => document.activeElement.textContent === "SecondThis window · Tab 2");
       await cp.evaluate(() => { __tabs[1].windowId = 2; });
       await cp.keyboard.press("Enter");
       await chooser.locator("#recent-chooser-status").waitFor({ state: "visible" });
@@ -176,6 +178,46 @@ try {
       await cp.waitForFunction(() => __closed);
       assert.deepEqual(await cp.evaluate(() => __messages), [{ id: 3, fields: { active: true } }]);
       await cp.close();
+      const globalChooserFixture = await pageFor(browser, kind, "en", { saved: { tabLoopScope: "all" } });
+      const gp = globalChooserFixture.page;
+      await ready(gp);
+      await gp.evaluate(kind => {
+        const api = globalThis[kind === "firefox" ? "browser" : "chrome"];
+        Object.assign(__tabs[1], { title: "Same title", index: 1, lastAccessed: 90 });
+        Object.assign(__tabs[2], { index: 2, lastAccessed: 70 });
+        const other = [
+          { id: 41, windowId: 27, title: "Same title", index: 1, lastAccessed: 100 },
+          { id: 42, windowId: 27, index: 2, lastAccessed: 80 },
+          { id: 43, windowId: 27, title: "  ", lastAccessed: 60 },
+        ];
+        api.windows.getAll = async () => [{ id: 1, tabs: __tabs }, { id: 27, tabs: other },
+          { id: 55, tabs: [{ id: 99, windowId: 55, title: "Private", index: 0, incognito: true, lastAccessed: 200 }] }];
+        api.tabs.get = async id => [...__tabs, ...other].find(tab => tab.id === id) || Promise.reject(Error("closed"));
+        api.tabs.update = async (id, fields) => __messages.push({ id, fields });
+        api.windows.update = async (windowId, fields) => __messages.push({ windowId, fields });
+      }, kind);
+      await view(gp, "tabloop");
+      await gp.locator("#open-recent-chooser").focus();
+      await gp.keyboard.press("Enter");
+      const gc = gp.locator("#recent-chooser");
+      assert.equal(await gc.getByRole("button", { name: /Same title.*Other window 1.*Tab 2/ }).count(), 1);
+      assert.equal(await gc.getByRole("button", { name: /Same title.*This window.*Tab 2/ }).count(), 1);
+      assert.equal(await gc.getByRole("button", { name: "Other window 1 · Tab 3", exact: true }).count(), 1);
+      assert.equal(await gc.getByRole("button", { name: "This window · Tab 3", exact: true }).count(), 1);
+      assert.equal(await gc.getByRole("button", { name: "Other window 1 · List item 5", exact: true }).count(), 1);
+      assert.equal(await gc.getByRole("button", { name: /Private|window 27|window 55/ }).count(), 0);
+      assert.match(await gp.evaluate(() => document.activeElement.textContent), /Same title.*Other window 1.*Tab 2/, "most recent remains first");
+      await gp.keyboard.press("ArrowDown");
+      await gp.keyboard.press("ArrowDown");
+      assert.equal(await gp.evaluate(() => document.activeElement.textContent), "Other window 1 · Tab 3");
+      await gp.keyboard.press("Enter");
+      await gp.waitForFunction(() => __closed);
+      assert.deepEqual(await gp.evaluate(() => __messages), [
+        { id: 42, fields: { active: true } }, { windowId: 27, fields: { focused: true } },
+      ], "activate the exact untitled tab and focus its separate window");
+      assert.deepEqual(globalChooserFixture.errors, []);
+      await gp.close();
+
       assert.equal(await page.locator('#private-status').textContent(), 'Nicht erlaubt');
       if (kind === 'firefox') {
         await page.locator('#private-help').waitFor({ state: 'visible' });
