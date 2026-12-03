@@ -62,6 +62,13 @@
       <p class="quiet" data-i18n="shortcutRecommendationsHelp"></p>
       <button id="shortcut-settings" type="button" class="primary" data-i18n="editInChrome"></button>
       <p id="shortcut-help" class="quiet"></p>
+      <button id="shortcut-practice-start" type="button" class="secondary" data-i18n="shortcutPracticeStart"></button>
+      <section id="shortcut-practice" class="section-details" hidden aria-labelledby="shortcut-practice-title">
+        <h2 id="shortcut-practice-title" data-i18n="shortcutPracticeStart"></h2>
+        <p data-i18n="shortcutPracticeHelp"></p>
+        <p id="shortcut-practice-result" role="status" aria-live="polite"></p>
+        <button id="shortcut-practice-end" type="button" class="secondary" data-i18n="shortcutPracticeEnd"></button>
+      </section>
       <details id="recent-shortcuts" class="section-details" open><summary data-i18n="recentTabsHeading"></summary><div id="recent-commands"></div></details>
       <h2 class="shortcut-group-title" data-i18n="currentMapping"></h2>
       <div id="shortcuts"></div>

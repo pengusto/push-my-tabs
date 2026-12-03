@@ -125,5 +125,15 @@
   "recentReverse": { "message": "Recorrer en sentido inverso" },
   "recentQuick": { "message": "Recorrer rápidamente" },
   "confirmationEnableAuto": {"message": "Al guardar una confirmación, el modo global cambia a Automático para aplicar esta disposición."},
-  "privateFirefoxHelp": {"message": "En el menú del navegador, abre Complementos y temas → Push My Tabs → Ejecutar en ventanas privadas → Permitir."}
+  "privateFirefoxHelp": {"message": "En el menú del navegador, abre Complementos y temas → Push My Tabs → Ejecutar en ventanas privadas → Permitir."},
+  "shortcutPracticeStart": {"message": "Test shortcuts"},
+  "shortcutPracticeOpen": {"message": "Open shortcut test in settings"},
+  "shortcutPracticeHelp": {"message": "Use your assigned Push My Tabs shortcuts in this tab. The extension previews the action instead of running it for 45 seconds. Escape ends the test."},
+  "shortcutPracticeEnd": {"message": "End test"},
+  "shortcutPracticeConnecting": {"message": "Starting shortcut test…"},
+  "shortcutPracticeWaiting": {"message": "Not received here yet. Try an assigned shortcut."},
+  "shortcutPracticeReceived": {"message": "Received"},
+  "shortcutPracticeLayoutUnknown": {"message": "Layout not confirmed; no action run"},
+  "shortcutPracticeEnded": {"message": "Test ended. Shortcuts work normally."},
+  "shortcutPracticeUnavailable": {"message": "Could not start or keep the test connected. Open full settings and try again."}
 }

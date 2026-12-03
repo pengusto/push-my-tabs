@@ -18,6 +18,8 @@ All notable user-facing changes to Push My Tabs are documented here.
 
 ### Added
 
+- Practice keyboard shortcuts in full settings without moving tabs. The panel only confirms commands received by Push My Tabs and ends automatically.
+
 - Add an optional keyboard-friendly TabLoop chooser inside the extension popup, without requesting additional tab metadata.
 
 - Limit TabLoop to the current window with an optional scope setting.

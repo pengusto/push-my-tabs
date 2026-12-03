@@ -77,6 +77,68 @@ async function startApp(popup) {
   try { totalTabs = (await api.windows.getAll({ populate: true })).reduce((sum, win) => sum + (win.tabs?.length ?? 0), 0); } catch { /* Current-window count remains usable. */ }
   if (activeTab?.id) await api.action.setBadgeText({ tabId: activeTab.id, text: "" }).catch(() => {});
 
+  let practicePort, practiceTimer;
+  const practiceStart = $("#shortcut-practice-start");
+  const practicePanel = $("#shortcut-practice");
+  const practiceResult = $("#shortcut-practice-result");
+  const practiceEnd = $("#shortcut-practice-end");
+  function finishPractice({ focus = false, unavailable = false } = {}) {
+    clearTimeout(practiceTimer);
+    const oldPort = practicePort;
+    practicePort = null;
+    oldPort?.disconnect();
+    practiceStart.disabled = false;
+    practiceEnd.hidden = true;
+    practiceResult.textContent = message(unavailable ? "shortcutPracticeUnavailable" : "shortcutPracticeEnded");
+    if (focus) practiceStart.focus({ preventScroll: true });
+  }
+  if (popup) practiceStart.textContent = message("shortcutPracticeOpen");
+  practiceStart.addEventListener("click", async () => {
+    if (popup) {
+      await run(() => api.tabs.create({ url: api.runtime.getURL("options.html") + "#shortcuts" }));
+      return;
+    }
+    practicePanel.hidden = false;
+    practiceStart.disabled = true;
+    practiceEnd.hidden = false;
+    practiceEnd.focus();
+    practiceResult.textContent = message("shortcutPracticeConnecting");
+    try {
+      const port = api.runtime.connect({ name: "shortcut-practice" });
+      practicePort = port;
+      port.onDisconnect.addListener(() => {
+        if (practicePort === port) finishPractice({ focus: true, unavailable: true });
+      });
+      port.onMessage.addListener((event) => {
+        if (practicePort !== port) return;
+        if (event.type === "ready") {
+          clearTimeout(practiceTimer);
+          practiceTimer = setTimeout(() => finishPractice({ focus: true }), 45000);
+          practiceResult.textContent = message("shortcutPracticeWaiting");
+        } else if (event.type === "received") {
+          const command = commands.find(({ name }) => name === event.command);
+          if (!command) return;
+          const direction = COMMANDS.includes(event.command);
+          const action = direction ? (event.action ? message(ACTIONS[event.action]) : message("shortcutPracticeLayoutUnknown")) : commandLabel(command);
+          const orientation = event.layout === "horizontal" || event.layout === "vertical"
+            ? message(event.layout === "horizontal" ? "layoutHorizontal" : "layoutVertical") : "";
+          practiceResult.textContent = [message("shortcutPracticeReceived"), command.description || command.name,
+            orientation, action === command.description ? "" : action].filter(Boolean).join(" · ");
+        } else if (event.type === "ended") finishPractice({ focus: true });
+      });
+      practiceTimer = setTimeout(() => finishPractice({ focus: true, unavailable: true }), 3000);
+    } catch { finishPractice({ focus: true, unavailable: true }); }
+  });
+  practiceEnd.addEventListener("click", () => finishPractice({ focus: true }));
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !practicePort) return;
+    event.preventDefault();
+    finishPractice({ focus: true });
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && practicePort) finishPractice();
+  });
+  window.addEventListener("pagehide", () => { if (practicePort) finishPractice(); });
   let currentView;
   function requestedView() {
     const hash = location.hash.slice(1);
@@ -85,6 +147,7 @@ async function startApp(popup) {
   }
   function navigate(view, { focus = true, group } = {}) {
     if (!Object.hasOwn(views, view)) return;
+    if (view !== "shortcuts" && practicePort) finishPractice();
     currentView = view;
     for (const page of all("[data-page]")) page.hidden = page.dataset.page !== view;
     for (const button of all("[data-view]")) {

@@ -57,6 +57,15 @@ async function pageFor(browser, kind, locale, options = {}) {
         getManifest: () => manifest,
         getPlatformInfo: async () => ({ os }),
         getBrowserInfo: async () => options.zen ? ({ name: "Firefox", zen: { version: "1.23.4b" } }) : ({ name: "Firefox" }),
+        connect: ({ name }) => {
+          if (name !== "shortcut-practice") throw new Error("Unexpected port");
+          let deliver;
+          return {
+            onMessage: { addListener: (cb) => { deliver = cb; globalThis.__practiceEvent = cb; queueMicrotask(() => deliver({ type: "ready" })); } },
+            onDisconnect: { addListener: () => {} },
+            disconnect: () => { globalThis.__practiceDisconnected = true; }
+          };
+        },
         sendMessage: async details => { __messages.push(details); return __failCommand ? { ok: false, error: "Unavailable" } : { ok: true }; }
       },
       extension: { isAllowedIncognitoAccess: async () => false },
@@ -114,6 +123,20 @@ try {
         assert.equal(await page.locator('.rail [aria-current="page"]').getAttribute('data-view'), name);
         await shot(page, `${kind}-${name}`);
       }
+      const practiceFixture = await pageFor(browser, kind, "en");
+      const pp = practiceFixture.page;
+      await ready(pp, "options.html#shortcuts");
+      await pp.locator("#shortcut-practice-start").click();
+      await pp.waitForFunction(() => document.querySelector("#shortcut-practice-result").textContent.includes("Not received here"));
+      await pp.evaluate(() => __practiceEvent({ type: "received", command: "arrow-right", layout: "horizontal", action: "switchForward" }));
+      assert.match(await pp.locator("#shortcut-practice-result").textContent(), /Received.*Horizontal/i);
+      await pp.keyboard.press("Escape");
+      assert.match(await pp.locator("#shortcut-practice-result").textContent(), /Test ended/);
+      assert.equal(await pp.evaluate(() => document.activeElement.id), "shortcut-practice-start");
+      assert.equal(await pp.evaluate(() => __practiceDisconnected), true);
+      assert.deepEqual(await pp.evaluate(() => __messages), []);
+      assert.deepEqual(practiceFixture.errors, []);
+      await pp.close();
       const chooserFixture = await pageFor(browser, kind, "en", { saved: { tabLoopScope: "window" } });
       const cp = chooserFixture.page;
       await ready(cp);

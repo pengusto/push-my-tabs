@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 let listener;
 let runtimeListener;
+let connectListener;
 let settings = { layoutMode: "horizontal", presetId: "adaptive", wrapSwitching: true };
 let tabs = [];
 let updates = [];
@@ -30,7 +31,7 @@ globalThis.chrome = {
     setBadgeText: async (details) => badgeTexts.push(details)
   },
   commands: { onCommand: { addListener: (value) => { listener = value; } } },
-  runtime: { onMessage: { addListener: (value) => { runtimeListener = value; } } },
+  runtime: { getURL: (path) => "chrome-extension://test/" + path, onConnect: { addListener: (value) => { connectListener = value; } }, onMessage: { addListener: (value) => { runtimeListener = value; } } },
   storage: { local: { get: async (defaults) => ({ ...defaults, ...settings }) } },
   windows: {
     getAll: async () => [{ id: 41, tabs: [{ id: 9, active: true }] }, { id: 42, tabs }, { id: 43, tabs: [{ id: 13, active: true }] }],
@@ -403,3 +404,43 @@ chrome.action.setTitle = async ({ title }) => titles.push(title);
 await listener("move-first", { id: 11, windowId: 42 });
 await listener("move-first", { id: 11, windowId: 42 });
 assert.deepEqual(titles, ["moveNotCompleted"], "keyboard boundary feedback does not repeat while displayed");
+
+setActive(1);
+settings = { layoutMode: "horizontal", presetId: "adaptive" };
+const makePort = (id, path) => {
+  const events = [];
+  let onDisconnect;
+  return { events, name: "shortcut-practice", sender: { tab: { id }, url: chrome.runtime.getURL(path) },
+    onDisconnect: { addListener: (cb) => { onDisconnect = cb; } },
+    postMessage: (event) => events.push(event), disconnect: () => onDisconnect?.() };
+};
+const badPort = makePort(11, "popup.html#shortcuts");
+connectListener(badPort);
+assert.deepEqual(badPort.events, []);
+const port = makePort(11, "options.html#shortcuts");
+connectListener(port);
+assert.deepEqual(port.events, [{ type: "ready" }]);
+moves.length = history.length = creations.length = updates.length = 0;
+await listener("arrow-right", tabs[1]);
+await listener("history-back", tabs[1]);
+await listener("new-tab-end", tabs[1]);
+assert.deepEqual(port.events.slice(1).map(({ command }) => command), ["arrow-right", "history-back", "new-tab-end"]);
+assert.equal(port.events[1].layout, "horizontal");
+assert.equal(port.events[1].action, "switchForward");
+assert.deepEqual([moves, updates, history, creations], [[], [], [], []]);
+await listener("history-back", tabs[0]);
+assert.deepEqual(history, [[10, "back"]], "another tab is unaffected");
+port.disconnect();
+await listener("history-back", tabs[1]);
+assert.deepEqual(history, [[10, "back"], [11, "back"]], "disconnection restores the command");
+const expiring = makePort(11, "options.html");
+connectListener(expiring);
+const originalNow = Date.now;
+try {
+  Date.now = () => originalNow() + 46000;
+  await listener("history-back", tabs[1]);
+  assert.deepEqual(history.at(-1), [11, "back"], "expiry restores the command without waiting for a timer");
+} finally {
+  Date.now = originalNow;
+  expiring.disconnect();
+}

@@ -43,8 +43,54 @@ api.tabs.onRemoved.addListener(async (tabId, { isWindowClosing, windowId }) => {
   if (target?.id) await api.tabs.update(target.id, { active: true });
 });
 
-api.commands.onCommand.addListener((command, commandTab) => executeCommand(command, commandTab));
 const uiCommands = [...COMMANDS, ...RECENT_TAB_COMMANDS, ...HISTORY_COMMANDS, ...TAB_CREATION_COMMANDS, ...TAB_ACTION_COMMANDS];
+const practiceSessions = new Map();
+api.runtime?.onConnect?.addListener((port) => {
+  const tabId = port.sender?.tab?.id;
+  const page = port.sender?.url?.split("#")[0];
+  if (port.name !== "shortcut-practice" || !Number.isInteger(tabId) || page !== api.runtime.getURL("options.html")) return;
+  const session = { port, expires: Date.now() + 45000 };
+  const cleanUp = () => {
+    clearTimeout(session.timer);
+    if (practiceSessions.get(tabId) === session) practiceSessions.delete(tabId);
+  };
+  if (practiceSessions.has(tabId)) practiceSessions.get(tabId).port.disconnect();
+  practiceSessions.set(tabId, session);
+  port.onDisconnect.addListener(cleanUp);
+  session.timer = setTimeout(() => {
+    cleanUp();
+    try { port.postMessage({ type: "ended" }); } catch { /* The tab already closed. */ }
+    port.disconnect();
+  }, 45000);
+  session.timer.unref?.();
+  port.postMessage({ type: "ready" });
+});
+
+api.commands.onCommand.addListener(async (command, commandTab) => {
+  if (practiceSessions.size && uiCommands.includes(command)) {
+    const context = await currentContext(commandTab).catch(() => null);
+    const activeTab = context?.activeTab;
+    const session = practiceSessions.get(activeTab?.id);
+    if (session && activeTab.active && context.window.focused !== false && Date.now() < session.expires) {
+      // Once captured, never replay a practice command, even if the panel
+      // closes while we resolve the action or the preview cannot be shown.
+      let layout, action;
+      if (COMMANDS.includes(command)) {
+        try {
+          const settings = await loadSettings();
+          const detection = settings.layoutMode === "auto" ? await layoutDetection(context.window, activeTab, settings) : null;
+          layout = detection?.confidence === "uncertain" ? null : detection?.layout ?? settings.layoutMode;
+          if (layout && layout !== "auto") action = selectedAction(settings, layout, command);
+        } catch { /* The command still arrived; mapping is unavailable. */ }
+      }
+      if (practiceSessions.get(activeTab.id) === session && Date.now() < session.expires) {
+        try { session.port.postMessage({ type: "received", command, layout, action }); } catch { /* Panel closed. */ }
+      }
+      return;
+    }
+  }
+  return executeCommand(command, commandTab);
+});
 api.runtime?.onMessage?.addListener((message, sender, sendResponse) => {
   if (message?.type !== "run-command" || !uiCommands.includes(message.command)) return;
   // Explicit response works in Firefox and Chrome 127, before Promise replies were supported.

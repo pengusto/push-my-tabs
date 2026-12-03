@@ -125,5 +125,15 @@
   "recentReverse": { "message": "Rückwärts wechseln" },
   "recentQuick": { "message": "Schnell wechseln" },
   "confirmationEnableAuto": {"message": "Beim Merken wechselt der globale Modus auf Automatisch, damit diese Anordnung wirksam wird."},
-  "privateFirefoxHelp": {"message": "Öffne im Browsermenü Erweiterungen und Themes → Push My Tabs → In privaten Fenstern ausführen → Erlauben."}
+  "privateFirefoxHelp": {"message": "Öffne im Browsermenü Erweiterungen und Themes → Push My Tabs → In privaten Fenstern ausführen → Erlauben."},
+  "shortcutPracticeStart": {"message": "Tastenkürzel testen"},
+  "shortcutPracticeOpen": {"message": "Tastenkürzel-Test in den Einstellungen öffnen"},
+  "shortcutPracticeHelp": {"message": "Drücke in diesem Tab eines deiner Push-My-Tabs-Kürzel. 45 Sekunden lang zeigt die Erweiterung die Aktion nur an. Escape beendet den Test."},
+  "shortcutPracticeEnd": {"message": "Test beenden"},
+  "shortcutPracticeConnecting": {"message": "Tastenkürzel-Test startet …"},
+  "shortcutPracticeWaiting": {"message": "Hier noch nicht empfangen. Probiere ein zugewiesenes Kürzel."},
+  "shortcutPracticeReceived": {"message": "Empfangen"},
+  "shortcutPracticeLayoutUnknown": {"message": "Layout nicht bestätigt; keine Aktion ausgeführt"},
+  "shortcutPracticeEnded": {"message": "Test beendet. Die Kürzel funktionieren wieder normal."},
+  "shortcutPracticeUnavailable": {"message": "Der Test konnte nicht gestartet werden oder die Verbindung ist unterbrochen. Versuche es in den vollständigen Einstellungen erneut."}
 }

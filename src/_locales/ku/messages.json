@@ -125,5 +125,15 @@
   "recentReverse": { "message": "Berevajî bigere" },
   "recentQuick": { "message": "Zû bigere" },
   "confirmationEnableAuto": {"message": "Tomarkirina pejirandinê moda giştî dike Otomatîk da ku ev rêz bikeve meriyetê."},
-  "privateFirefoxHelp": {"message": "Di menûya gerokê de Pêvek û mijar → Push My Tabs → Di paceyên taybet de bimeşîne → Destûr bide veke."}
+  "privateFirefoxHelp": {"message": "Di menûya gerokê de Pêvek û mijar → Push My Tabs → Di paceyên taybet de bimeşîne → Destûr bide veke."},
+  "shortcutPracticeStart": {"message": "Test shortcuts"},
+  "shortcutPracticeOpen": {"message": "Open shortcut test in settings"},
+  "shortcutPracticeHelp": {"message": "Use your assigned Push My Tabs shortcuts in this tab. The extension previews the action instead of running it for 45 seconds. Escape ends the test."},
+  "shortcutPracticeEnd": {"message": "End test"},
+  "shortcutPracticeConnecting": {"message": "Starting shortcut test…"},
+  "shortcutPracticeWaiting": {"message": "Not received here yet. Try an assigned shortcut."},
+  "shortcutPracticeReceived": {"message": "Received"},
+  "shortcutPracticeLayoutUnknown": {"message": "Layout not confirmed; no action run"},
+  "shortcutPracticeEnded": {"message": "Test ended. Shortcuts work normally."},
+  "shortcutPracticeUnavailable": {"message": "Could not start or keep the test connected. Open full settings and try again."}
 }
