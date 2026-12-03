@@ -241,6 +241,8 @@ async function startApp(popup) {
       $(id).replaceChildren(icon(effectiveLayout() === "vertical" ? "vertical" : "navigation"), document.createTextNode(status));
     }
     $("#confirmation-notice").hidden = !needsConfirmation();
+    $("#direct-layout-choices").hidden = !singleStepLayout();
+    $("#open-layout-confirmation").hidden = singleStepLayout();
     $("#mapping-context").textContent = preview ? message("mappingPreview", message(preview === "vertical" ? "layoutVertical" : "layoutHorizontal")) : message("layoutNeedsConfirmation");
     $("#estimated-help").hidden = settings.layoutMode !== "auto" || !detection.key || !["confident", "uncertain"].includes(detection.confidence);
   }
@@ -254,9 +256,22 @@ async function startApp(popup) {
 
   const origin = siteProfileKey(activeTab?.url);
   const path = siteProfileKey(activeTab?.url, "path");
+  const singleStepLayout = () => needsConfirmation() && !detection.key;
+  let savingInitialLayout = false;
   function renderLayout() {
+    const singleStep = singleStepLayout();
+    $("#layout-mode").closest("fieldset").hidden = singleStep;
     for (const input of all('[name="layout-mode"]')) input.checked = input.value === settings.layoutMode;
-    for (const button of all("[data-layout]")) button.setAttribute("aria-pressed", String(button.dataset.layout === chosenLayout));
+    for (const button of all("[data-layout]")) {
+      const horizontal = button.dataset.layout === "horizontal";
+      button.lastElementChild.textContent = message(singleStep
+        ? (horizontal ? "layoutTabsOnTopRecommended" : "layoutTabsAtSide")
+        : (horizontal ? "layoutHorizontal" : "layoutVertical"));
+      if (singleStep) button.removeAttribute("aria-pressed");
+      else button.setAttribute("aria-pressed", String(button.dataset.layout === chosenLayout));
+      button.setAttribute("aria-disabled", String(singleStep && (savingInitialLayout || !activeTab)));
+    }
+    for (const button of all("[data-direct-layout]")) button.setAttribute("aria-disabled", String(savingInitialLayout || !activeTab));
     const hasGeometry = Boolean(detection.key);
     const siteScope = $("#profile-scope").value !== "geometry";
     $("#scope-field").hidden = !origin || !hasGeometry;
@@ -267,7 +282,8 @@ async function startApp(popup) {
       ? message("confirmationSite", new URL(origin).host)
       : hasGeometry ? message("confirmationGeometry") : message("confirmationManual");
     $("#confirmation-auto-help").hidden = !hasGeometry || settings.layoutMode === "auto";
-    $("#remember-layout").disabled = !activeTab || !chosenLayout;
+    $("#remember-layout").hidden = singleStep;
+    $("#remember-layout").disabled = singleStep || !activeTab || !chosenLayout;
     renderProfiles();
   }
   for (const input of all('[name="layout-mode"]')) input.addEventListener("change", () => {
@@ -278,14 +294,36 @@ async function startApp(popup) {
       await redetect();
     });
   });
+  function saveInitialLayout(layout) {
+    if (!activeTab || savingInitialLayout || !singleStepLayout()) return;
+    run(async () => {
+      if (!activeTab || savingInitialLayout || !singleStepLayout()) return;
+      savingInitialLayout = true;
+      renderLayout();
+      try {
+        await api.storage.local.set({ layoutMode: layout });
+        settings.layoutMode = layout;
+        await redetect();
+        if (currentView === "layout" || currentView === "navigation") navigate("navigation");
+      } finally {
+        savingInitialLayout = false;
+        renderLayout();
+      }
+    });
+  }
+  for (const button of all("[data-direct-layout]")) button.addEventListener("click", () => saveInitialLayout(button.dataset.directLayout));
   for (const button of all("[data-layout]")) button.addEventListener("click", () => {
-    chosenLayout = button.dataset.layout;
-    renderLayout();
+    const layout = button.dataset.layout;
+    if (singleStepLayout()) saveInitialLayout(layout);
+    else {
+      chosenLayout = layout;
+      renderLayout();
+    }
   });
   $("#profile-scope").addEventListener("change", renderLayout);
   $("#remember-layout").addEventListener("click", () => {
     const layout = chosenLayout;
-    if (!activeTab || !layout) return;
+    if (!activeTab || !layout || singleStepLayout()) return;
     const scope = $("#profile-scope").value;
     run(async () => {
       if (origin && detection.key && scope !== "geometry") {

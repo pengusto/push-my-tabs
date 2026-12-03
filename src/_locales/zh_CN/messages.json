@@ -135,5 +135,7 @@
   "shortcutPracticeReceived": {"message": "Received"},
   "shortcutPracticeLayoutUnknown": {"message": "Layout not confirmed; no action run"},
   "shortcutPracticeEnded": {"message": "Test ended. Shortcuts work normally."},
-  "shortcutPracticeUnavailable": {"message": "Could not start or keep the test connected. Open full settings and try again."}
+  "shortcutPracticeUnavailable": {"message": "Could not start or keep the test connected. Open full settings and try again."},
+  "layoutTabsOnTopRecommended": {"message": "Tabs on top (recommended)"},
+  "layoutTabsAtSide": {"message": "Tabs at the side"}
 }

@@ -12,7 +12,14 @@
     <aside id="incognito-warning" class="notice warning" hidden><p data-i18n="incognitoWarning"></p><button type="button" class="text-button" data-open-permissions data-i18n="openExtensionSettings"></button></aside>
     <section class="view" data-page="navigation" aria-labelledby="view-heading">
       <p id="detected" class="layout-status" role="status"></p>
-      <div id="confirmation-notice" class="notice" hidden><p id="mapping-context"></p><button class="text-button" type="button" data-go="layout" data-i18n="layoutNeedsConfirmation"></button></div>
+      <div id="confirmation-notice" class="notice" hidden>
+        <p id="mapping-context"></p>
+        <button id="open-layout-confirmation" class="text-button" type="button" data-go="layout" data-i18n="layoutNeedsConfirmation"></button>
+        <div id="direct-layout-choices" class="layout-tiles" role="group" data-i18n-aria-label="layoutNeedsConfirmation" hidden>
+          <button type="button" data-direct-layout="horizontal"><span data-icon="horizontal"></span><span data-i18n="layoutTabsOnTopRecommended"></span></button>
+          <button type="button" data-direct-layout="vertical"><span data-icon="vertical"></span><span data-i18n="layoutTabsAtSide"></span></button>
+        </div>
+      </div>
       <div id="mapping-preview" class="action-list"></div>
       <button type="button" id="setup-shortcuts" class="text-button" data-go="shortcuts"><span data-icon="edit"></span><span data-i18n="changeShortcuts"></span></button>
       <details class="section-details"><summary data-i18n="moreActions"></summary><div id="quick-actions" class="action-list"></div></details>

@@ -135,5 +135,7 @@
   "shortcutPracticeReceived": {"message": "Empfangen"},
   "shortcutPracticeLayoutUnknown": {"message": "Layout nicht bestätigt; keine Aktion ausgeführt"},
   "shortcutPracticeEnded": {"message": "Test beendet. Die Kürzel funktionieren wieder normal."},
-  "shortcutPracticeUnavailable": {"message": "Der Test konnte nicht gestartet werden oder die Verbindung ist unterbrochen. Versuche es in den vollständigen Einstellungen erneut."}
+  "shortcutPracticeUnavailable": {"message": "Der Test konnte nicht gestartet werden oder die Verbindung ist unterbrochen. Versuche es in den vollständigen Einstellungen erneut."},
+  "layoutTabsOnTopRecommended": {"message": "Tabs oben (empfohlen)"},
+  "layoutTabsAtSide": {"message": "Tabs an der Seite"}
 }
