@@ -109,3 +109,47 @@ assert.deepEqual(await layoutDetection(browserWindow, { width: 1156, height: 784
 "a nearby horizontal hint cannot mask a clear vertical estimate");
 
 console.log("settings and conservative cross-site layout checks passed");
+
+// A collapsed vertical strip and a horizontal strip with a sidebar are not
+// reliably distinguishable. Brave must never trust stale geometry profiles.
+const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+const browserBrands = [{ brand: "Chromium" }, { brand: "Brave" }];
+for (const navigator of [
+  { brave: { isBrave: async () => true } },
+  { userAgentData: { brands: browserBrands } },
+]) {
+  Object.defineProperty(globalThis, "navigator", { value: navigator, configurable: true });
+  for (const width of [1468, 1156]) {
+    assert.deepEqual(await layoutDetection(browserWindow, { ...active, width }, shared), {
+      layout: null, confidence: "uncertain", key: null
+    });
+  }
+}
+Object.defineProperty(globalThis, "navigator", { value: { brave: { isBrave: async () => { throw Error("masked"); } } }, configurable: true });
+assert.equal((await layoutDetection(browserWindow, active, shared)).confidence, "remembered");
+if (originalNavigator) Object.defineProperty(globalThis, "navigator", originalNavigator);
+else delete globalThis.navigator;
+
+const { listRecentChoices, activateRecentChoice } = await import("../src/api.js");
+const current = { window: { id: 1 }, tabs: [
+  { id: 1, active: true, windowId: 1 }, { id: 2, windowId: 1, lastAccessed: 8 }
+] };
+current.activeTab = current.tabs[0];
+const other = { id: 3, windowId: 2, lastAccessed: 10, title: "Existing title" };
+const privateTab = { id: 4, windowId: 2, incognito: true, lastAccessed: 11 };
+const mutations = [];
+chrome.windows = {
+  getAll: async () => [{ id: 1, tabs: current.tabs }, { id: 2, tabs: [other, privateTab] }],
+  getLastFocused: async () => ({ ...current.window, tabs: current.tabs }),
+  update: async () => mutations.push("focus")
+};
+chrome.tabs = {
+  get: async id => id === 3 ? other : current.tabs.find(tab => tab.id === id),
+  update: async id => mutations.push(id)
+};
+assert.deepEqual((await listRecentChoices(current, "window")).map(tab => tab.id), [2]);
+assert.deepEqual((await listRecentChoices(current, "all")).map(tab => [tab.id, tab.title]), [[3, "Existing title"], [2, undefined]]);
+assert.equal(await activateRecentChoice(current, { id: 3, windowId: 2 }, "all", () => false), false);
+assert.deepEqual(mutations, []);
+assert.equal(await activateRecentChoice(current, { id: 3, windowId: 2 }, "all", () => true), true);
+assert.deepEqual(mutations, [3, "focus"]);

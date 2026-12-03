@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 let listener;
 let runtimeListener;
+let connectListener;
 let settings = { layoutMode: "horizontal", presetId: "adaptive", wrapSwitching: true };
 let tabs = [];
 let updates = [];
@@ -19,6 +20,9 @@ let windowFocused = true;
 let lastFocusedWindowId = 42;
 let activatedListener;
 let removedListener;
+let movedListener;
+let attachedListener;
+let detachedListener;
 
 globalThis.chrome = {
   action: {
@@ -30,7 +34,7 @@ globalThis.chrome = {
     setBadgeText: async (details) => badgeTexts.push(details)
   },
   commands: { onCommand: { addListener: (value) => { listener = value; } } },
-  runtime: { onMessage: { addListener: (value) => { runtimeListener = value; } } },
+  runtime: { getURL: (path) => "chrome-extension://test/" + path, onConnect: { addListener: (value) => { connectListener = value; } }, onMessage: { addListener: (value) => { runtimeListener = value; } } },
   storage: { local: { get: async (defaults) => ({ ...defaults, ...settings }) } },
   windows: {
     getAll: async () => [{ id: 41, tabs: [{ id: 9, active: true }] }, { id: 42, tabs }, { id: 43, tabs: [{ id: 13, active: true }] }],
@@ -47,6 +51,9 @@ globalThis.chrome = {
     },
     onActivated: { addListener: (value) => { activatedListener = value; } },
     onRemoved: { addListener: (value) => { removedListener = value; } },
+    onMoved: { addListener: (value) => { movedListener = value; } },
+    onAttached: { addListener: (value) => { attachedListener = value; } },
+    onDetached: { addListener: (value) => { detachedListener = value; } },
     query: async ({ windowId }) => tabs.filter((tab) => windowId === 42),
     goBack: async (id) => history.push([id, "back"]),
     goForward: async (id) => history.push([id, "forward"]),
@@ -316,3 +323,178 @@ try {
   await listener("duplicate-tab"); // Keyboard races remain quiet.
 } finally { console.warn = savedWarn; chrome.tabs.duplicate = originalDuplicate; }
 console.log("background command and acknowledged UI-action checks passed");
+
+// Current-window TabLoop anchors to the command tab even with stale focus.
+settings = { ...settings, tabLoopScope: "window" };
+setActive(0, 5);
+tabs[1].windowId = 7;
+lastFocusedWindowId = 99;
+await activatedListener({ tabId: 14, windowId: 42 });
+await activatedListener({ tabId: 13, windowId: 42 });
+await activatedListener({ tabId: 11, windowId: 7 });
+await activatedListener({ tabId: 12, windowId: 42 });
+await activatedListener({ tabId: 10, windowId: 42 });
+await listener("recent-tab-switch", { id: 10, windowId: 42 });
+assert.deepEqual(updates, [[12, { active: true }]]);
+assert.deepEqual(windowUpdates, []);
+
+// A frozen-cycle candidate closes; next forward skips it. Reverse remains local.
+tabs = tabs.filter(({ id }) => id !== 13);
+await removedListener(13, { isWindowClosing: false, windowId: 42 });
+await listener("recent-tab-switch", { id: 12, windowId: 42 });
+await listener("recent-tab-switch-reverse", { id: 14, windowId: 42 });
+assert.deepEqual(updates.map(([id]) => id), [12, 14, 12]);
+assert.deepEqual(windowUpdates, []);
+
+// A new/untracked tab remains eligible while cold tracking history is sparse.
+setActive(0, 1);
+tabs.push({ id: 77, index: 1, windowId: 42, active: false, lastAccessed: Date.now() });
+await listener("recent-tab-quick-switch", { id: 10, windowId: 42 });
+assert.deepEqual(updates, [[77, { active: true }]]);
+// Moving the other tab out of the window leaves a no-op, even with other MRU tabs.
+tabs[1].windowId = 7;
+await listener("recent-tab-quick-switch", { id: 10, windowId: 42 });
+assert.deepEqual(updates, [[77, { active: true }]]);
+assert.deepEqual(windowUpdates, []);
+
+// Movement distinguishes real constraints from a browser refusing the request.
+settings = { layoutMode: "horizontal", presetId: "adaptive" };
+lastFocusedWindowId = 42;
+function runMove(command, tabId) {
+  return new Promise((resolve) => runtimeListener({ type: "run-command", command, targetTabId: tabId }, {}, resolve));
+}
+
+setActive(0);
+assert.deepEqual(await runMove("move-first", 10), { ok: true, feedback: "edge" });
+assert.deepEqual(await runMove("arrow-up", 10), { ok: true, feedback: "edge" });
+setActive(2);
+assert.deepEqual(await runMove("move-last", 12), { ok: true, feedback: "edge" });
+assert.deepEqual(await runMove("arrow-down", 12), { ok: true, feedback: "edge" });
+assert.deepEqual(moves, []);
+
+setActive(1);
+tabs.forEach((tab, index) => { tab.pinned = index === 0; tab.groupId = -1; });
+assert.deepEqual(await runMove("arrow-up", 11), { ok: true, feedback: "pinned" });
+assert.deepEqual(moves, []);
+tabs[1].pinned = true;
+tabs[2].pinned = false;
+assert.deepEqual(await runMove("arrow-down", 11), { ok: true, feedback: "pinned" });
+assert.deepEqual(updates, [], "blocked moves never implicitly pin, unpin, or activate");
+
+setActive(0);
+tabs.forEach((tab, index) => { tab.pinned = false; tab.groupId = index ? 35 : -1; });
+assert.deepEqual(await runMove("arrow-down", 10), { ok: true, feedback: "group" });
+assert.deepEqual(moves, []);
+tabs[0].groupId = 35;
+let result = "success";
+chrome.tabs.move = async (id, properties) => {
+  moves.push([id, properties]);
+  if (result === "error") throw Error("editing tabs is temporarily disabled");
+  if (result === "empty") return [];
+  const tab = tabs.find((entry) => entry.id === id);
+  return { ...tab, index: properties.index };
+};
+assert.deepEqual(await runMove("arrow-down", 10), { ok: true });
+assert.deepEqual(moves.at(-1), [10, { index: 1 }], "moves within one group remain enabled");
+assert.deepEqual(updates, [], "successful same-window moves leave native activation intact");
+
+setActive(1);
+result = "error";
+assert.deepEqual(await runMove("arrow-up", 11), { ok: true, feedback: "failed" });
+result = "empty";
+assert.deepEqual(await runMove("arrow-down", 11), { ok: true, feedback: "failed" });
+assert.equal(moves.length, 2, "unknown group metadata does not pretend a group boundary exists");
+let titles = [];
+chrome.i18n = { getMessage: (key) => key };
+chrome.action.setTitle = async ({ title }) => titles.push(title);
+await listener("move-first", { id: 11, windowId: 42 });
+await listener("move-first", { id: 11, windowId: 42 });
+assert.deepEqual(titles, ["moveNotCompleted"], "keyboard boundary feedback does not repeat while displayed");
+
+setActive(1);
+settings = { layoutMode: "horizontal", presetId: "adaptive" };
+const makePort = (id, path) => {
+  const events = [];
+  let onDisconnect;
+  return { events, name: "shortcut-practice", sender: { tab: { id }, url: chrome.runtime.getURL(path) },
+    onDisconnect: { addListener: (cb) => { onDisconnect = cb; } },
+    postMessage: (event) => events.push(event), disconnect: () => onDisconnect?.() };
+};
+const badPort = makePort(11, "popup.html#shortcuts");
+connectListener(badPort);
+assert.deepEqual(badPort.events, []);
+const port = makePort(11, "options.html#shortcuts");
+connectListener(port);
+assert.deepEqual(port.events, [{ type: "ready" }]);
+moves.length = history.length = creations.length = updates.length = 0;
+await listener("arrow-right", tabs[1]);
+await listener("history-back", tabs[1]);
+await listener("new-tab-end", tabs[1]);
+assert.deepEqual(port.events.slice(1).map(({ command }) => command), ["arrow-right", "history-back", "new-tab-end"]);
+assert.equal(port.events[1].layout, "horizontal");
+assert.equal(port.events[1].action, "switchForward");
+assert.deepEqual([moves, updates, history, creations], [[], [], [], []]);
+await listener("history-back", tabs[0]);
+assert.deepEqual(history, [[10, "back"]], "another tab is unaffected");
+port.disconnect();
+await listener("history-back", tabs[1]);
+assert.deepEqual(history, [[10, "back"], [11, "back"]], "disconnection restores the command");
+const expiring = makePort(11, "options.html");
+connectListener(expiring);
+const originalNow = Date.now;
+try {
+  Date.now = () => originalNow() + 46000;
+  await listener("history-back", tabs[1]);
+  assert.deepEqual(history.at(-1), [11, "back"], "expiry restores the command without waiting for a timer");
+} finally {
+  Date.now = originalNow;
+  expiring.disconnect();
+}
+
+async function closeReordered({ direction, moveId = 11, toIndex = 2, closing = false, initialIndex = 1, pinned = false }) {
+  setActive(initialIndex, 4);
+  if (pinned) {
+    // Movement stays in its legal browser segment; selecting a neighbor can
+    // cross the pinned/group boundary without modifying either relationship.
+    tabs[0].pinned = tabs[1].pinned = true;
+    tabs[2].pinned = tabs[3].pinned = false;
+    tabs[2].groupId = tabs[3].groupId = 7;
+  }
+  const activeId = tabs.find(tab => tab.active).id;
+  await activatedListener({ tabId: activeId, windowId: 42 });
+  const fromIndex = tabs.findIndex(tab => tab.id === moveId);
+  const updated = [...tabs];
+  updated.splice(toIndex, 0, ...updated.splice(fromIndex, 1));
+  // Browser-returned snapshots are not live: reindex fresh tab objects.
+  tabs = updated.map((tab, index) => ({ ...tab, index }));
+  movedListener(moveId, { fromIndex, toIndex, windowId: 42 });
+  return closeFixture(activeId, direction, closing);
+}
+async function closeFixture(activeId, direction, closing = false) {
+  tabs = tabs.filter(tab => tab.id !== activeId).map((tab, index) => ({ ...tab, index }));
+  updates.length = 0;
+  settings.closeDirection = direction;
+  await removedListener(activeId, { isWindowClosing: closing, windowId: 42 });
+  return [...updates];
+}
+assert.deepEqual(await closeReordered({ direction: "forward" }), [[13, { active: true }]]);
+assert.deepEqual(await closeReordered({ direction: "backward" }), [[12, { active: true }]]);
+assert.deepEqual(await closeReordered({ direction: "forward", moveId: 10, toIndex: 2 }), [[12, { active: true }]], "neighbor crosses active moving forward");
+assert.deepEqual(await closeReordered({ direction: "backward", moveId: 13, toIndex: 0 }), [[10, { active: true }]], "neighbor crosses active moving backward");
+assert.deepEqual(await closeReordered({ direction: "forward", moveId: 10, toIndex: 0 }), [[12, { active: true }]], "a move that does not cross the active position leaves it unchanged");
+assert.deepEqual(await closeReordered({ direction: "forward", toIndex: 3 }), [], "no right neighbor");
+assert.deepEqual(await closeReordered({ direction: "backward", toIndex: 0 }), [], "no left neighbor");
+assert.deepEqual(await closeReordered({ direction: "browser" }), [], "the Browser default never overrides native selection");
+assert.deepEqual(await closeReordered({ direction: "backward", closing: true }), [], "window close does not activate another tab");
+assert.deepEqual(await closeReordered({ direction: "forward", pinned: true, moveId: 10, toIndex: 1 }), [[10, { active: true }]], "reorder within pinned tabs keeps the real next neighbor");
+assert.deepEqual(await closeReordered({ direction: "forward", pinned: true, moveId: 11, toIndex: 1 }), [[12, { active: true }]], "may select across the existing pinned/group boundary without editing either");
+setActive(1, 4);
+await activatedListener({ tabId: 11, windowId: 42 });
+tabs = tabs.filter(tab => tab.id !== 10).map((tab, index) => ({ ...tab, index }));
+detachedListener(10, { oldWindowId: 42, oldPosition: 0 });
+assert.deepEqual(await closeFixture(11, "forward"), [[12, { active: true }]], "detaching before the active tab shifts left");
+setActive(1, 4);
+await activatedListener({ tabId: 11, windowId: 42 });
+tabs = [{ id: 20, windowId: 42, active: false }, ...tabs].map((tab, index) => ({ ...tab, index }));
+attachedListener(20, { newWindowId: 42, newPosition: 0 });
+assert.deepEqual(await closeFixture(11, "backward"), [[10, { active: true }]], "attaching before the active tab shifts right");

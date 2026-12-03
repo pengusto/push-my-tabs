@@ -1,4 +1,4 @@
-import { api, currentContext, isIncognitoAllowed, layoutDetection, loadSettings, recommendedAmbiguousLayout, updateCommandShortcut } from "./api.js";
+import { api, currentContext, isIncognitoAllowed, layoutDetection, loadSettings, listRecentChoices, activateRecentChoice, recommendedAmbiguousLayout, updateCommandShortcut } from "./api.js";
 import { ACTIONS, COMMANDS, HISTORY_COMMANDS, RECENT_TAB_COMMANDS, TAB_ACTION_COMMANDS, TAB_CREATION_COMMANDS, saveSiteLayoutHint, selectedAction, siteProfileKey } from "./layout.js";
 import { initializeI18n, localizeDocument, message } from "./i18n.js";
 import { createTaskRunner, layoutStatusText, recommendedShortcuts } from "./ui.js";
@@ -69,13 +69,79 @@ async function startApp(popup) {
     context = { window: {}, tabs: [], activeTab: null };
   }
   let { window: browserWindow, activeTab, tabs } = context;
+  const suggestLayout = () => detection.key ? recommendedAmbiguousLayout(browserWindow, activeTab) : null;
   let detection = await layoutDetection(browserWindow, activeTab, settings);
-  let chosenLayout = detection.confidence === "uncertain" ? recommendedAmbiguousLayout(browserWindow, activeTab) : detection.layout;
-  chosenLayout ??= settings.layoutMode === "auto" ? "horizontal" : settings.layoutMode;
+  function initialChoice() {
+    if (settings.layoutMode !== "auto") return settings.layoutMode;
+    return detection.confidence === "uncertain" ? suggestLayout() : detection.layout;
+  }
+  let chosenLayout = initialChoice();
   let totalTabs = tabs.length;
   try { totalTabs = (await api.windows.getAll({ populate: true })).reduce((sum, win) => sum + (win.tabs?.length ?? 0), 0); } catch { /* Current-window count remains usable. */ }
   if (activeTab?.id) await api.action.setBadgeText({ tabId: activeTab.id, text: "" }).catch(() => {});
 
+  let practicePort, practiceTimer;
+  const practiceStart = $("#shortcut-practice-start");
+  const practicePanel = $("#shortcut-practice");
+  const practiceResult = $("#shortcut-practice-result");
+  const practiceEnd = $("#shortcut-practice-end");
+  function finishPractice({ focus = false, unavailable = false } = {}) {
+    clearTimeout(practiceTimer);
+    const oldPort = practicePort;
+    practicePort = null;
+    oldPort?.disconnect();
+    practiceStart.disabled = false;
+    practiceEnd.hidden = true;
+    practiceResult.textContent = message(unavailable ? "shortcutPracticeUnavailable" : "shortcutPracticeEnded");
+    if (focus) practiceStart.focus({ preventScroll: true });
+  }
+  if (popup) practiceStart.textContent = message("shortcutPracticeOpen");
+  practiceStart.addEventListener("click", async () => {
+    if (popup) {
+      await run(() => api.tabs.create({ url: api.runtime.getURL("options.html") + "#shortcuts" }));
+      return;
+    }
+    practicePanel.hidden = false;
+    practiceStart.disabled = true;
+    practiceEnd.hidden = false;
+    practiceEnd.focus();
+    practiceResult.textContent = message("shortcutPracticeConnecting");
+    try {
+      const port = api.runtime.connect({ name: "shortcut-practice" });
+      practicePort = port;
+      port.onDisconnect.addListener(() => {
+        if (practicePort === port) finishPractice({ focus: true, unavailable: true });
+      });
+      port.onMessage.addListener((event) => {
+        if (practicePort !== port) return;
+        if (event.type === "ready") {
+          clearTimeout(practiceTimer);
+          practiceTimer = setTimeout(() => finishPractice({ focus: true }), 45000);
+          practiceResult.textContent = message("shortcutPracticeWaiting");
+        } else if (event.type === "received") {
+          const command = commands.find(({ name }) => name === event.command);
+          if (!command) return;
+          const direction = COMMANDS.includes(event.command);
+          const action = direction ? (event.action ? message(ACTIONS[event.action]) : message("shortcutPracticeLayoutUnknown")) : commandLabel(command);
+          const orientation = event.layout === "horizontal" || event.layout === "vertical"
+            ? message(event.layout === "horizontal" ? "layoutHorizontal" : "layoutVertical") : "";
+          practiceResult.textContent = [message("shortcutPracticeReceived"), command.description || command.name,
+            orientation, action === command.description ? "" : action].filter(Boolean).join(" · ");
+        } else if (event.type === "ended") finishPractice({ focus: true });
+      });
+      practiceTimer = setTimeout(() => finishPractice({ focus: true, unavailable: true }), 3000);
+    } catch { finishPractice({ focus: true, unavailable: true }); }
+  });
+  practiceEnd.addEventListener("click", () => finishPractice({ focus: true }));
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !practicePort) return;
+    event.preventDefault();
+    finishPractice({ focus: true });
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && practicePort) finishPractice();
+  });
+  window.addEventListener("pagehide", () => { if (practicePort) finishPractice(); });
   let currentView;
   function requestedView() {
     const hash = location.hash.slice(1);
@@ -84,6 +150,7 @@ async function startApp(popup) {
   }
   function navigate(view, { focus = true, group } = {}) {
     if (!Object.hasOwn(views, view)) return;
+    if (view !== "shortcuts" && practicePort) finishPractice();
     currentView = view;
     for (const page of all("[data-page]")) page.hidden = page.dataset.page !== view;
     for (const button of all("[data-view]")) {
@@ -118,8 +185,15 @@ async function startApp(popup) {
   function effectiveLayout() { return settings.layoutMode === "auto" ? detection.layout ?? chosenLayout : settings.layoutMode; }
   function needsConfirmation() { return settings.layoutMode === "auto" && detection.confidence === "uncertain"; }
   function commandLabel(command) {
-    if (COMMANDS.includes(command.name)) return message(ACTIONS[selectedAction(settings, effectiveLayout(), command.name)]);
+    if (COMMANDS.includes(command.name) && effectiveLayout()) {
+      return message(ACTIONS[selectedAction(settings, effectiveLayout(), command.name)]);
+    }
     return recentLabels[command.name] ? message(recentLabels[command.name]) : command.description;
+  }
+  function recentTabCount() {
+    return settings.tabLoopScope === "window"
+      ? tabs.filter((tab) => tab.windowId === browserWindow.id).length
+      : totalTabs;
   }
   function actionRow(command) {
     const row = document.createElement("button");
@@ -132,7 +206,7 @@ async function startApp(popup) {
     name.textContent = commandLabel(command);
     row.append(name, keycap(command.shortcut));
     const isDirection = COMMANDS.includes(command.name);
-    row.disabled = !activeTab || (isDirection && (needsConfirmation() || selectedAction(settings, effectiveLayout(), command.name) === "none")) || (RECENT_TAB_COMMANDS.includes(command.name) && totalTabs < 2);
+    row.disabled = !activeTab || (isDirection && (needsConfirmation() || selectedAction(settings, effectiveLayout(), command.name) === "none")) || (RECENT_TAB_COMMANDS.includes(command.name) && recentTabCount() < 2);
     row.addEventListener("click", () => run(async () => {
       const result = await api.runtime.sendMessage({ type: "run-command", command: command.name, targetTabId: activeTab?.id });
       if (result?.needsConfirmation) {
@@ -145,6 +219,10 @@ async function startApp(popup) {
         return;
       }
       if (!result?.ok) throw new Error(result?.error || "Command not completed");
+      if (result.feedback) {
+        const labels = { edge: "moveEdge", pinned: "movePinnedBoundary", group: "moveGroupBoundary", failed: "moveNotCompleted" };
+        return { statusKey: labels[result.feedback] };
+      }
       if (popup) window.close();
     }, { success: null, failure: "actionFailed" }));
     return row;
@@ -156,20 +234,21 @@ async function startApp(popup) {
     $("#quick-actions").replaceChildren(...[...TAB_CREATION_COMMANDS, ...HISTORY_COMMANDS, ...TAB_ACTION_COMMANDS].map((name) => byName.get(name)).filter(Boolean).map(actionRow));
     const count = COMMANDS.filter((name) => byName.get(name)?.shortcut).length;
     $("#direction-shortcut-status").textContent = `${message("currentMapping")}: ${count}/${COMMANDS.length}`;
-    $("#single-tab-help").hidden = totalTabs >= 2;
-    const preview = needsConfirmation() ? recommendedAmbiguousLayout(browserWindow, activeTab) : detection.layout;
+    $("#single-tab-help").hidden = recentTabCount() >= 2;
+    const preview = needsConfirmation() ? suggestLayout() : detection.layout;
     const status = layoutStatusText(settings, detection, preview);
     for (const id of ["#detected", "#layout-source"]) {
       $(id).replaceChildren(icon(effectiveLayout() === "vertical" ? "vertical" : "navigation"), document.createTextNode(status));
     }
     $("#confirmation-notice").hidden = !needsConfirmation();
+    $("#direct-layout-choices").hidden = !singleStepLayout();
+    $("#open-layout-confirmation").hidden = singleStepLayout();
     $("#mapping-context").textContent = preview ? message("mappingPreview", message(preview === "vertical" ? "layoutVertical" : "layoutHorizontal")) : message("layoutNeedsConfirmation");
-    $("#estimated-help").hidden = settings.layoutMode !== "auto" || !["confident", "uncertain"].includes(detection.confidence);
+    $("#estimated-help").hidden = settings.layoutMode !== "auto" || !detection.key || !["confident", "uncertain"].includes(detection.confidence);
   }
   async function redetect() {
     detection = await layoutDetection(browserWindow, activeTab, settings);
-    chosenLayout = settings.layoutMode !== "auto" ? settings.layoutMode : detection.confidence === "uncertain" ? recommendedAmbiguousLayout(browserWindow, activeTab) : detection.layout;
-    chosenLayout ??= "horizontal";
+    chosenLayout = initialChoice();
     renderActions();
     renderLayout();
     renderShortcuts();
@@ -177,9 +256,22 @@ async function startApp(popup) {
 
   const origin = siteProfileKey(activeTab?.url);
   const path = siteProfileKey(activeTab?.url, "path");
+  const singleStepLayout = () => needsConfirmation() && !detection.key;
+  let savingInitialLayout = false;
   function renderLayout() {
+    const singleStep = singleStepLayout();
+    $("#layout-mode").closest("fieldset").hidden = singleStep;
     for (const input of all('[name="layout-mode"]')) input.checked = input.value === settings.layoutMode;
-    for (const button of all("[data-layout]")) button.setAttribute("aria-pressed", String(button.dataset.layout === chosenLayout));
+    for (const button of all("[data-layout]")) {
+      const horizontal = button.dataset.layout === "horizontal";
+      button.lastElementChild.textContent = message(singleStep
+        ? (horizontal ? "layoutTabsOnTopRecommended" : "layoutTabsAtSide")
+        : (horizontal ? "layoutHorizontal" : "layoutVertical"));
+      if (singleStep) button.removeAttribute("aria-pressed");
+      else button.setAttribute("aria-pressed", String(button.dataset.layout === chosenLayout));
+      button.setAttribute("aria-disabled", String(singleStep && (savingInitialLayout || !activeTab)));
+    }
+    for (const button of all("[data-direct-layout]")) button.setAttribute("aria-disabled", String(savingInitialLayout || !activeTab));
     const hasGeometry = Boolean(detection.key);
     const siteScope = $("#profile-scope").value !== "geometry";
     $("#scope-field").hidden = !origin || !hasGeometry;
@@ -190,7 +282,8 @@ async function startApp(popup) {
       ? message("confirmationSite", new URL(origin).host)
       : hasGeometry ? message("confirmationGeometry") : message("confirmationManual");
     $("#confirmation-auto-help").hidden = !hasGeometry || settings.layoutMode === "auto";
-    $("#remember-layout").disabled = !activeTab;
+    $("#remember-layout").hidden = singleStep;
+    $("#remember-layout").disabled = singleStep || !activeTab || !chosenLayout;
     renderProfiles();
   }
   for (const input of all('[name="layout-mode"]')) input.addEventListener("change", () => {
@@ -201,13 +294,36 @@ async function startApp(popup) {
       await redetect();
     });
   });
+  function saveInitialLayout(layout) {
+    if (!activeTab || savingInitialLayout || !singleStepLayout()) return;
+    run(async () => {
+      if (!activeTab || savingInitialLayout || !singleStepLayout()) return;
+      savingInitialLayout = true;
+      renderLayout();
+      try {
+        await api.storage.local.set({ layoutMode: layout });
+        settings.layoutMode = layout;
+        await redetect();
+        if (currentView === "layout" || currentView === "navigation") navigate("navigation");
+      } finally {
+        savingInitialLayout = false;
+        renderLayout();
+      }
+    });
+  }
+  for (const button of all("[data-direct-layout]")) button.addEventListener("click", () => saveInitialLayout(button.dataset.directLayout));
   for (const button of all("[data-layout]")) button.addEventListener("click", () => {
-    chosenLayout = button.dataset.layout;
-    for (const tile of all("[data-layout]")) tile.setAttribute("aria-pressed", String(tile === button));
+    const layout = button.dataset.layout;
+    if (singleStepLayout()) saveInitialLayout(layout);
+    else {
+      chosenLayout = layout;
+      renderLayout();
+    }
   });
   $("#profile-scope").addEventListener("change", renderLayout);
   $("#remember-layout").addEventListener("click", () => {
     const layout = chosenLayout;
+    if (!activeTab || !layout || singleStepLayout()) return;
     const scope = $("#profile-scope").value;
     run(async () => {
       if (origin && detection.key && scope !== "geometry") {
@@ -415,6 +531,95 @@ async function startApp(popup) {
     });
   }
   saveSetting($("#preset"), "presetId");
+  $("#tabloop-scope").value = settings.tabLoopScope;
+  const chooserOpen = $("#open-recent-chooser");
+  chooserOpen.hidden = !popup;
+  const chooser = $("#recent-chooser");
+  const chooserStatus = $("#recent-chooser-status");
+  const choices = $("#recent-chooser-candidates");
+  let chooserGeneration = 0;
+  let chooserOpening = false;
+  chooser.addEventListener("close", () => {
+    if (chooser.open) return; // A queued close event may follow an immediate reopen.
+    chooserGeneration++;
+    choices.replaceChildren();
+    chooserStatus.textContent = "";
+    chooserOpen.focus();
+  });
+  chooserOpen.addEventListener("click", async () => {
+    if (chooserOpening || chooser.open) return;
+    chooserOpening = true;
+    try {
+      const current = await currentContext();
+      if (!current.activeTab?.id || current.window.id !== browserWindow.id) return;
+      const scope = (await loadSettings()).tabLoopScope;
+      const candidates = await listRecentChoices(current, scope);
+      const generation = ++chooserGeneration;
+      let selecting = false;
+      const currentRequest = () => chooser.open && generation === chooserGeneration;
+      // Number only the eligible windows in this opening of the chooser.
+      // Browser window IDs never appear in the UI or get persisted.
+      const otherWindows = new Map();
+      choices.replaceChildren(...candidates.map((candidate, index) => {
+        const button = document.createElement("button");
+        button.className = "action-row";
+        button.type = "button";
+        const here = candidate.windowId === current.window.id;
+        if (!here && !otherWindows.has(candidate.windowId)) otherWindows.set(candidate.windowId, otherWindows.size + 1);
+        const windowLabel = here ? message("recentChooserThisWindow")
+          : message("recentChooserOtherWindow", String(otherWindows.get(candidate.windowId)));
+        const hasIndex = Number.isInteger(candidate.index) && candidate.index >= 0;
+        const position = hasIndex
+          ? message("recentChooserPosition", String(candidate.index + 1))
+          : message("recentChooserListPosition", String(index + 1));
+        const title = candidate.title?.trim();
+        if (title) {
+          const label = document.createElement("bdi");
+          label.className = "recent-chooser-title";
+          label.textContent = title;
+          button.append(label);
+        }
+        const detail = document.createElement("span");
+        detail.className = "recent-chooser-context";
+        detail.textContent = `${windowLabel} · ${position}`;
+        button.append(detail);
+        button.addEventListener("click", async () => {
+          if (selecting) return;
+          selecting = true;
+          try {
+            if (await activateRecentChoice(current, candidate, scope, currentRequest)) {
+              if (currentRequest()) chooser.close();
+              window.close();
+              return;
+            }
+          } catch { /* A tab may disappear between lookup and activation. */ }
+          if (currentRequest()) {
+            chooserStatus.textContent = message("recentChooserStale");
+            const next = button.nextElementSibling || button.previousElementSibling || chooser.querySelector("form button");
+            button.remove();
+            next.focus();
+          }
+          selecting = false;
+        });
+        return button;
+      }));
+      chooserStatus.textContent = candidates.length ? "" : message("singleTabHelp");
+      chooser.showModal();
+      (choices.firstElementChild || chooser.querySelector("form button")).focus();
+    } catch (error) { console.warn("Could not load TabLoop choices:", error); }
+    finally { chooserOpening = false; }
+  });
+  chooser.addEventListener("keydown", (event) => {
+    if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
+    const buttons = [...choices.children];
+    if (!buttons.length) return;
+    event.preventDefault();
+    const i = buttons.indexOf(document.activeElement);
+    const next = i < 0 ? (event.key === "ArrowDown" ? 0 : buttons.length - 1)
+      : (i + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+    buttons[next].focus();
+  });
+  saveSetting($("#tabloop-scope"), "tabLoopScope");
   for (const layout of ["horizontal", "vertical"]) {
     const mapping = $(`[data-mapping="${layout}"]`);
     for (const command of COMMANDS) {

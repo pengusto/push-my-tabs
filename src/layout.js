@@ -47,6 +47,7 @@ export const PRESETS = {
 };
 
 export const DEFAULT_SETTINGS = {
+  tabLoopScope: "all",
   locale: "browser",
   layoutMode: "auto",
   layoutHints: {},

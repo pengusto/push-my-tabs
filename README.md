@@ -37,7 +37,7 @@ The adaptive preset maps the four direction commands to your tab layout, so swit
 ## Small actions. Fewer interruptions.
 
 - **Navigate by direction.** Switch tabs or move the active tab with the adaptive preset.
-- **TabLoop.** Switch across windows in last-used order, forward or backward. Assign the normal cycle shortcut first; quick cycling is optional.
+- **TabLoop.** Switch in last-used order, forward or backward. All windows remain the default; choose Current window in the TabLoop view to stay in the window where you started. Open **Choose recent tab** in the extension popup to browse candidates with ↑/↓, select with Enter or dismiss with Escape. Missing titles are shown as numbered choices; no browsing history is saved. Assign the normal cycle shortcut first; quick cycling is optional.
 - **Keep quick actions close.** Duplicate, pin, mute, jump to the first or last tab, or move a tab to a new window.
 - **Make it yours.** Choose your layout and shortcut assignments. Keep optional commands out of the way until you need them.
 
@@ -51,6 +51,8 @@ The adaptive preset maps the four direction commands to your tab layout, so swit
 4. Set or adjust your shortcuts in your browser. Start with the adaptive preset; choose a manual layout if automatic detection does not match your setup.
 
 The popup distinguishes **Natively detected**, **Automatically estimated**, and **Manually set** layouts. Chrome estimates from window geometry; an open side panel can affect the result. Firefox 142+ reads its vertical-tabs setting directly. Zen uses its own tab bar, so its inherited Firefox setting is ignored: confirm the estimated layout or choose a manual layout. Saved confirmations are shown as manually set.
+
+In **Brave**, when the extension can identify the browser, Automatic asks you to choose **Horizontal** or **Vertical** rather than guessing from a collapsed tab strip or an open sidebar. This choice applies globally. After changing Brave's tab layout, update **Layout → Global mode** in Push My Tabs to match. No browser settings are changed by the extension.
 
 In **Layout**, confirmations now default to **All sites with this browser layout**. Confirm horizontal and vertical arrangements as needed; Automatic mode reuses the matching confirmation on other tabs when a command runs or the popup opens. Small measurement changes are allowed, but conflicting nearby confirmations and measurements near the estimation thresholds require confirmation. Larger unknown changes may also require confirmation. This is a conservative geometry estimate, not Chrome's native orientation setting or a live orientation-change event. Existing site/path exceptions stay scoped and take precedence; they are not automatically made global. A new shared confirmation also updates any matching exception for the current site/path so it takes effect immediately.
 

@@ -12,7 +12,14 @@
     <aside id="incognito-warning" class="notice warning" hidden><p data-i18n="incognitoWarning"></p><button type="button" class="text-button" data-open-permissions data-i18n="openExtensionSettings"></button></aside>
     <section class="view" data-page="navigation" aria-labelledby="view-heading">
       <p id="detected" class="layout-status" role="status"></p>
-      <div id="confirmation-notice" class="notice" hidden><p id="mapping-context"></p><button class="text-button" type="button" data-go="layout" data-i18n="layoutNeedsConfirmation"></button></div>
+      <div id="confirmation-notice" class="notice" hidden>
+        <p id="mapping-context"></p>
+        <button id="open-layout-confirmation" class="text-button" type="button" data-go="layout" data-i18n="layoutNeedsConfirmation"></button>
+        <div id="direct-layout-choices" class="layout-tiles" role="group" data-i18n-aria-label="layoutNeedsConfirmation" hidden>
+          <button type="button" data-direct-layout="horizontal"><span data-icon="horizontal"></span><span data-i18n="layoutTabsOnTopRecommended"></span></button>
+          <button type="button" data-direct-layout="vertical"><span data-icon="vertical"></span><span data-i18n="layoutTabsAtSide"></span></button>
+        </div>
+      </div>
       <div id="mapping-preview" class="action-list"></div>
       <button type="button" id="setup-shortcuts" class="text-button" data-go="shortcuts"><span data-icon="edit"></span><span data-i18n="changeShortcuts"></span></button>
       <details class="section-details"><summary data-i18n="moreActions"></summary><div id="quick-actions" class="action-list"></div></details>
@@ -20,6 +27,17 @@
     </section>
     <section class="view" data-page="tabloop" hidden aria-labelledby="view-heading">
       <p data-i18n="recentTabsHelp"></p>
+      <label class="field"><span data-i18n="tabLoopScope"></span><select id="tabloop-scope">
+        <option value="all" data-i18n="tabLoopScopeAll"></option>
+        <option value="window" data-i18n="tabLoopScopeWindow"></option>
+      </select></label>
+      <button id="open-recent-chooser" class="text-button" type="button" data-i18n="recentChooser"></button>
+      <dialog id="recent-chooser" aria-labelledby="recent-chooser-title">
+        <h2 id="recent-chooser-title" data-i18n="recentChooser"></h2>
+        <p id="recent-chooser-status" role="status"></p>
+        <div id="recent-chooser-candidates" class="action-list"></div>
+        <form method="dialog"><button class="text-button" data-i18n="recentChooserCancel"></button></form>
+      </dialog>
       <div id="recent-actions" class="action-list"></div>
       <p id="single-tab-help" class="quiet" data-i18n="singleTabHelp" hidden></p>
       <button id="setup-recent" class="text-button" type="button" data-go="shortcuts" data-group="recent-shortcuts"><span data-icon="edit"></span><span data-i18n="changeShortcuts"></span></button>
@@ -51,6 +69,13 @@
       <p class="quiet" data-i18n="shortcutRecommendationsHelp"></p>
       <button id="shortcut-settings" type="button" class="primary" data-i18n="editInChrome"></button>
       <p id="shortcut-help" class="quiet"></p>
+      <button id="shortcut-practice-start" type="button" class="secondary" data-i18n="shortcutPracticeStart"></button>
+      <section id="shortcut-practice" class="section-details" hidden aria-labelledby="shortcut-practice-title">
+        <h2 id="shortcut-practice-title" data-i18n="shortcutPracticeStart"></h2>
+        <p data-i18n="shortcutPracticeHelp"></p>
+        <p id="shortcut-practice-result" role="status" aria-live="polite"></p>
+        <button id="shortcut-practice-end" type="button" class="secondary" data-i18n="shortcutPracticeEnd"></button>
+      </section>
       <details id="recent-shortcuts" class="section-details" open><summary data-i18n="recentTabsHeading"></summary><div id="recent-commands"></div></details>
       <h2 class="shortcut-group-title" data-i18n="currentMapping"></h2>
       <div id="shortcuts"></div>

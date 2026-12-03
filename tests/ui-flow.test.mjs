@@ -80,3 +80,7 @@ for (const platform of ["mac", "win", "linux", "cros"]) {
 }
 assert.deepEqual(recommendedShortcuts("unknown"), {}, "an unknown platform does not invent a recommendation");
 console.log("UI save/retry ordering and browser-specific shortcut setup checks passed");
+
+assert.equal(await run(async () => ({ statusKey: "movePinnedBoundary" }), { success: "" }), true);
+assert.equal(status.textContent, "Can't move across the pinned tab boundary.");
+assert.equal(status.hidden, false);

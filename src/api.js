@@ -7,6 +7,7 @@ export async function loadSettings() {
   return {
     ...DEFAULT_SETTINGS,
     ...saved,
+    tabLoopScope: saved.tabLoopScope === "window" ? "window" : "all",
     closeDirection: ["backward", "forward"].includes(saved.closeDirection) ? saved.closeDirection : DEFAULT_SETTINGS.closeDirection,
     layoutHints: { ...DEFAULT_SETTINGS.layoutHints, ...saved.layoutHints },
     siteProfiles: { ...DEFAULT_SETTINGS.siteProfiles, ...saved.siteProfiles },
@@ -41,6 +42,16 @@ export async function detectedLayout(window, activeTab) {
   return (await layoutDetection(window, activeTab)).layout;
 }
 
+async function isBrave(navigator = globalThis.navigator) {
+  // The brand identifies the browser, not the orientation of its tab strip.
+  if (navigator?.userAgentData?.brands?.some(({ brand }) => brand === "Brave")) return true;
+  try {
+    return await navigator?.brave?.isBrave?.() === true;
+  } catch {
+    return false;
+  }
+}
+
 export async function layoutDetection(window, activeTab, settings = DEFAULT_SETTINGS) {
   let zen = false;
   let nativeFailed = false;
@@ -59,6 +70,11 @@ export async function layoutDetection(window, activeTab, settings = DEFAULT_SETT
       nativeFailed = true;
     }
   }
+
+  // Brave's collapsed (or hidden) vertical strip and its unrelated sidebars
+  // can look like the opposite layout through viewport dimensions alone.
+  // A null key makes the existing confirmation save a global manual choice.
+  if (await isBrave()) return { layout: null, confidence: "uncertain", key: null };
 
   const key = geometryKey(window, activeTab);
   if (!key) return { layout: null, confidence: "uncertain", key: null };
@@ -98,4 +114,32 @@ export function recommendedAmbiguousLayout(window, activeTab) {
   if (window.width == null || activeTab?.width == null) return null;
   const sideChrome = window.width - activeTab.width;
   return sideChrome / window.width >= 0.16 ? "vertical" : "horizontal";
+}
+
+// Snapshot only metadata already exposed by the browser. Do not retain titles,
+// URLs, or recent choices once the popup is dismissed.
+export async function listRecentChoices(context, scope) {
+  const { activeTab, window, tabs } = context;
+  const windows = scope === "window" ? [{ id: window.id, tabs }]
+    : await api.windows.getAll({ populate: true }).catch(() => [{ id: window.id, tabs }]);
+  return windows.flatMap(({ id, type, tabs = [] }) =>
+    type && type !== "normal" ? [] : tabs.filter((tab) => tab.id != null && tab.id !== activeTab.id
+      && Boolean(tab.incognito) === Boolean(activeTab.incognito))
+      .map((tab) => ({ id: tab.id, windowId: id, index: tab.index, title: tab.title, lastAccessed: tab.lastAccessed ?? 0 })))
+    .sort((a, b) => b.lastAccessed - a.lastAccessed);
+}
+
+export async function activateRecentChoice(context, candidate, scope, isCurrent) {
+  const [{ activeTab, window }, target, settings] = await Promise.all([
+    currentContext(), api.tabs.get(candidate.id).catch(() => null), loadSettings()
+  ]);
+  if (!isCurrent() || window.id !== context.window.id || activeTab?.id !== context.activeTab.id
+    || scope !== settings.tabLoopScope || !target || target.windowId !== candidate.windowId
+    || Boolean(target.incognito) !== Boolean(activeTab.incognito)
+    || (scope === "window" && target.windowId !== window.id)) return false;
+  await api.tabs.update(target.id, { active: true });
+  if (target.windowId !== window.id && isCurrent()) {
+    await api.windows.update(target.windowId, { focused: true });
+  }
+  return true;
 }

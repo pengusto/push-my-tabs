@@ -4,6 +4,16 @@ All notable user-facing changes to Push My Tabs are documented here.
 
 ## Unreleased
 
+### Fixed
+
+- Keep the chosen left/right close direction correct after reordering tabs or moving a neighbor between windows.
+
+- When Brave cannot provide tab orientation, choose tabs on top (recommended) or at the side with one click in the popup. No default is saved for you.
+
+- Show a short result when a tab move reaches the strip edge, a pinned boundary, or a tab group boundary.
+
+- Ask for an explicit layout on Brave instead of letting collapsed vertical tabs or a sidebar reverse directional shortcuts.
+
 ### Changed
 
 - Bring back a richer purple Matrix background, with a pause control and reduced-motion support.
@@ -12,10 +22,18 @@ All notable user-facing changes to Push My Tabs are documented here.
 
 ### Added
 
+- Practice keyboard shortcuts in full settings without moving tabs. The panel only confirms commands received by Push My Tabs and ends automatically.
+
+- Add an optional keyboard-friendly TabLoop chooser inside the extension popup, without requesting additional tab metadata.
+
+- Limit TabLoop to the current window with an optional scope setting.
+
 - Add an optional GitHub Sponsors link in the repository and README translations.
 
 ## 1.3.4 - 2026-10-26
 ### Improved
+
+- Show the window and real strip position in the recent-tab chooser so untitled and same-title tabs are easier to distinguish.
 
 - Mark shortcuts supplied at installation separately from optional recommendations and current assignments.
 - Arrange shortcut functions in two compact columns, falling back to one column in narrow views.

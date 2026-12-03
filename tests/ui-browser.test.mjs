@@ -32,6 +32,7 @@ async function pageFor(browser, kind, locale, options = {}) {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.addInitScript(({ kind, locale, options, manifest, base }) => {
+    if (options.brave) Object.defineProperty(navigator, "brave", { value: { isBrave: async () => true } });
     const os = options.os ?? "mac";
     const saved = JSON.parse(sessionStorage.getItem("mock-settings") || "null") ?? { locale, layoutMode: "auto", presetId: "adaptive", ...options.saved };
     if (options.poison) saved.siteProfiles = { '<img src=x onerror="globalThis.__injected=true">': { '20:120': 'horizontal' } };
@@ -57,6 +58,15 @@ async function pageFor(browser, kind, locale, options = {}) {
         getManifest: () => manifest,
         getPlatformInfo: async () => ({ os }),
         getBrowserInfo: async () => options.zen ? ({ name: "Firefox", zen: { version: "1.23.4b" } }) : ({ name: "Firefox" }),
+        connect: ({ name }) => {
+          if (name !== "shortcut-practice") throw new Error("Unexpected port");
+          let deliver;
+          return {
+            onMessage: { addListener: (cb) => { deliver = cb; globalThis.__practiceEvent = cb; queueMicrotask(() => deliver({ type: "ready" })); } },
+            onDisconnect: { addListener: () => {} },
+            disconnect: () => { globalThis.__practiceDisconnected = true; }
+          };
+        },
         sendMessage: async details => { __messages.push(details); return __failCommand ? { ok: false, error: "Unavailable" } : { ok: true }; }
       },
       extension: { isAllowedIncognitoAccess: async () => false },
@@ -106,6 +116,7 @@ try {
       const { page, errors } = await pageFor(browser, kind, "de");
       await ready(page);
       assert.equal(await page.locator('.rail [data-view]').count(), 5);
+      assert.equal(await page.locator("#confirmation-notice").isVisible(), false, "trusted auto does not ask");
       assert.match(await page.locator('#detected').textContent(), kind === "chrome" ? /Automatisch geschätzt: Horizontal/ : /Nativ erkannt: Vertikal/);
       assert.equal(await page.locator('#mapping-preview kbd').first().textContent(), '⌘←');
       for (const name of ['navigation', 'tabloop', 'layout', 'shortcuts', 'settings']) {
@@ -114,6 +125,99 @@ try {
         assert.equal(await page.locator('.rail [aria-current="page"]').getAttribute('data-view'), name);
         await shot(page, `${kind}-${name}`);
       }
+      const practiceFixture = await pageFor(browser, kind, "en");
+      const pp = practiceFixture.page;
+      await ready(pp, "options.html#shortcuts");
+      await pp.locator("#shortcut-practice-start").click();
+      await pp.waitForFunction(() => document.querySelector("#shortcut-practice-result").textContent.includes("Not received here"));
+      await pp.evaluate(() => __practiceEvent({ type: "received", command: "arrow-right", layout: "horizontal", action: "switchForward" }));
+      assert.match(await pp.locator("#shortcut-practice-result").textContent(), /Received.*Horizontal/i);
+      await pp.keyboard.press("Escape");
+      assert.match(await pp.locator("#shortcut-practice-result").textContent(), /Test ended/);
+      assert.equal(await pp.evaluate(() => document.activeElement.id), "shortcut-practice-start");
+      assert.equal(await pp.evaluate(() => __practiceDisconnected), true);
+      assert.deepEqual(await pp.evaluate(() => __messages), []);
+      assert.deepEqual(practiceFixture.errors, []);
+      await pp.close();
+      const chooserFixture = await pageFor(browser, kind, "en", { saved: { tabLoopScope: "window" } });
+      const cp = chooserFixture.page;
+      await ready(cp);
+      await cp.evaluate((kind) => {
+        const api = globalThis[kind === "firefox" ? "browser" : "chrome"];
+        __tabs[1].title = "Second";
+        __tabs[1].index = 1;
+        __tabs[2].index = 2;
+        __tabs[1].lastAccessed = 50;
+        __tabs[2].lastAccessed = 20;
+        api.windows.getAll = async () => [{ id: 1, tabs: __tabs }, { id: 2, tabs: [{ id: 40, windowId: 2, title: "Other window", lastAccessed: 100 }] }];
+        api.tabs.get = async id => __tabs.find(tab => tab.id === id) || Promise.reject(Error("closed"));
+        api.tabs.update = async (id, fields) => __messages.push({ id, fields });
+      }, kind);
+      await view(cp, "tabloop");
+      const opener = cp.locator("#open-recent-chooser");
+      const chooser = cp.locator("#recent-chooser");
+      await opener.focus();
+      await cp.keyboard.press("Enter");
+      assert.deepEqual(await chooser.locator(".action-row").allTextContents(), ["SecondThis window · Tab 2", "This window · Tab 3"]);
+      assert.equal(await cp.evaluate(() => document.activeElement.textContent), "SecondThis window · Tab 2");
+      await cp.keyboard.press("ArrowDown");
+      assert.equal(await cp.evaluate(() => document.activeElement.textContent), "This window · Tab 3");
+      await cp.keyboard.press("Escape");
+      await chooser.waitFor({ state: "hidden" });
+      await cp.waitForFunction(() => document.activeElement.id === "open-recent-chooser");
+      assert.deepEqual(await cp.evaluate(() => __messages), [], "opening, moving focus and cancelling never activates a browser tab");
+      await cp.keyboard.press("Enter");
+      await chooser.waitFor({ state: "visible" });
+      await cp.waitForFunction(() => document.activeElement.textContent === "SecondThis window · Tab 2");
+      await cp.evaluate(() => { __tabs[1].windowId = 2; });
+      await cp.keyboard.press("Enter");
+      await chooser.locator("#recent-chooser-status").waitFor({ state: "visible" });
+      assert.match(await chooser.locator("#recent-chooser-status").textContent(), /no longer available/);
+      assert.deepEqual(await cp.evaluate(() => __messages), [], "a candidate that moved windows is not selected");
+      await cp.keyboard.press("Enter");
+      await cp.waitForFunction(() => __closed);
+      assert.deepEqual(await cp.evaluate(() => __messages), [{ id: 3, fields: { active: true } }]);
+      await cp.close();
+      const globalChooserFixture = await pageFor(browser, kind, "en", { saved: { tabLoopScope: "all" } });
+      const gp = globalChooserFixture.page;
+      await ready(gp);
+      await gp.evaluate(kind => {
+        const api = globalThis[kind === "firefox" ? "browser" : "chrome"];
+        Object.assign(__tabs[1], { title: "Same title", index: 1, lastAccessed: 90 });
+        Object.assign(__tabs[2], { index: 2, lastAccessed: 70 });
+        const other = [
+          { id: 41, windowId: 27, title: "Same title", index: 1, lastAccessed: 100 },
+          { id: 42, windowId: 27, index: 2, lastAccessed: 80 },
+          { id: 43, windowId: 27, title: "  ", lastAccessed: 60 },
+        ];
+        api.windows.getAll = async () => [{ id: 1, tabs: __tabs }, { id: 27, tabs: other },
+          { id: 55, tabs: [{ id: 99, windowId: 55, title: "Private", index: 0, incognito: true, lastAccessed: 200 }] }];
+        api.tabs.get = async id => [...__tabs, ...other].find(tab => tab.id === id) || Promise.reject(Error("closed"));
+        api.tabs.update = async (id, fields) => __messages.push({ id, fields });
+        api.windows.update = async (windowId, fields) => __messages.push({ windowId, fields });
+      }, kind);
+      await view(gp, "tabloop");
+      await gp.locator("#open-recent-chooser").focus();
+      await gp.keyboard.press("Enter");
+      const gc = gp.locator("#recent-chooser");
+      assert.equal(await gc.getByRole("button", { name: /Same title.*Other window 1.*Tab 2/ }).count(), 1);
+      assert.equal(await gc.getByRole("button", { name: /Same title.*This window.*Tab 2/ }).count(), 1);
+      assert.equal(await gc.getByRole("button", { name: "Other window 1 · Tab 3", exact: true }).count(), 1);
+      assert.equal(await gc.getByRole("button", { name: "This window · Tab 3", exact: true }).count(), 1);
+      assert.equal(await gc.getByRole("button", { name: "Other window 1 · List item 5", exact: true }).count(), 1);
+      assert.equal(await gc.getByRole("button", { name: /Private|window 27|window 55/ }).count(), 0);
+      assert.match(await gp.evaluate(() => document.activeElement.textContent), /Same title.*Other window 1.*Tab 2/, "most recent remains first");
+      await gp.keyboard.press("ArrowDown");
+      await gp.keyboard.press("ArrowDown");
+      assert.equal(await gp.evaluate(() => document.activeElement.textContent), "Other window 1 · Tab 3");
+      await gp.keyboard.press("Enter");
+      await gp.waitForFunction(() => __closed);
+      assert.deepEqual(await gp.evaluate(() => __messages), [
+        { id: 42, fields: { active: true } }, { windowId: 27, fields: { focused: true } },
+      ], "activate the exact untitled tab and focus its separate window");
+      assert.deepEqual(globalChooserFixture.errors, []);
+      await gp.close();
+
       assert.equal(await page.locator('#private-status').textContent(), 'Nicht erlaubt');
       if (kind === 'firefox') {
         await page.locator('#private-help').waitFor({ state: 'visible' });
@@ -235,6 +339,58 @@ try {
       assert.equal(await forced.locator('[data-layout="vertical"]').getAttribute('aria-pressed'), 'true', 'a remembered tile becomes the effective layout');
       assert.equal(await forced.locator('[name="layout-mode"][value="auto"]').isChecked(), true);
       await forced.close();
+      if (kind === "chrome") {
+        const firstPopupFixture = await pageFor(browser, kind, "de", { brave: true });
+        const firstPopup = firstPopupFixture.page;
+        await ready(firstPopup);
+        await firstPopup.locator("#direct-layout-choices").waitFor({ state: "visible" });
+        assert.equal(await firstPopup.locator("#open-layout-confirmation").isVisible(), false);
+        assert.equal(await firstPopup.evaluate(() => __saved.layoutMode), "auto");
+        const top = firstPopup.getByRole("button", { name: /Tabs oben.*empfohlen/i });
+        await top.focus();
+        await firstPopup.keyboard.press("Enter");
+        await firstPopup.waitForFunction(() => __saved.layoutMode === "horizontal" && document.querySelector("#confirmation-notice").hidden);
+        assert.equal(await firstPopup.evaluate(() => document.activeElement.id), "view-heading");
+        assert.deepEqual(firstPopupFixture.errors, []);
+        await firstPopup.close();
+        const braveFixture = await pageFor(browser, kind, "de", { brave: true });
+        const brave = braveFixture.page;
+        await ready(brave);
+        await brave.locator("#confirmation-notice").waitFor({ state: "visible" });
+        assert.equal(await brave.locator("#mapping-preview button:disabled").count(), 4);
+        await view(brave, "layout");
+        assert.equal(await brave.locator("[data-layout][aria-pressed]").count(), 0, "choices are actions, not toggles");
+        assert.match(await brave.locator("[data-layout=horizontal]").textContent(), /Tabs oben.*empfohlen/i);
+        assert.match(await brave.locator("[data-layout=vertical]").textContent(), /Tabs an der Seite/i);
+        assert.equal(await brave.locator("#remember-layout").isVisible(), false, "no separate Save step");
+        assert.equal(await brave.locator("#scope-field").isVisible(), false, "Brave uses only global manual settings");
+        assert.equal(await brave.evaluate(() => __saved.layoutMode), "auto", "opening never writes a default");
+        await brave.evaluate(() => { __failSave = true; });
+        await brave.locator("[data-layout=vertical]").focus();
+        await brave.keyboard.press("Enter");
+        await brave.locator("#retry-save").waitFor({ state: "visible" });
+        assert.equal(await brave.evaluate(() => __saved.layoutMode), "auto", "failed write leaves the state untouched");
+        await brave.evaluate(() => { __failSave = false; __holdSave = true; });
+        await brave.locator("#retry-save").click();
+        await brave.waitForFunction(() => typeof __releaseSave === "function");
+        assert.equal(await brave.locator("[data-layout=horizontal]").getAttribute("aria-disabled"), "true");
+        await brave.evaluate(() => { __holdSave = false; __releaseSave(); });
+        await brave.waitForFunction(() => __saved.layoutMode === "vertical" && !document.querySelector('[data-page="navigation"]').hidden);
+        assert.equal(await brave.locator("#confirmation-notice").isVisible(), false);
+        assert.equal(await brave.evaluate(() => document.activeElement.id), "view-heading");
+        assert.deepEqual(await brave.evaluate(() => Object.keys(__saved).sort()), ["layoutMode", "locale", "presetId"]);
+        await view(brave, "layout");
+        assert.equal(await brave.locator("#layout-mode").isVisible(), true, "regular controls return after confirmation");
+        assert.equal(await brave.locator("[data-layout=vertical]").getAttribute("aria-pressed"), "true");
+        await brave.reload();
+        await brave.waitForFunction(() => document.title.includes("Push My Tabs"));
+        await brave.locator("[data-layout=vertical]").waitFor({ state: "visible" });
+        assert.equal(await brave.locator("[data-layout=vertical]").getAttribute("aria-pressed"), "true");
+        await view(brave, "navigation");
+        assert.equal(await brave.locator("#confirmation-notice").isVisible(), false, "confirmed layout never prompts on reopen");
+        assert.deepEqual(braveFixture.errors, []);
+        await brave.close();
+      }
       const ambiguous = (await pageFor(browser, kind, 'de', kind === 'firefox' ? { zen: true } : { uncertain: true })).page;
       await ready(ambiguous);
       await ambiguous.locator('#confirmation-notice').waitFor({ state:'visible' });
