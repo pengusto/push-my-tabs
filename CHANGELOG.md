@@ -6,6 +6,8 @@ All notable user-facing changes to Push My Tabs are documented here.
 
 ### Fixed
 
+- Require an explicit selection when Brave cannot provide tab orientation, instead of preselecting Horizontal in the confirmation.
+
 - Show a short result when a tab move reaches the strip edge, a pinned boundary, or a tab group boundary.
 
 - Ask for an explicit layout on Brave instead of letting collapsed vertical tabs or a sidebar reverse directional shortcuts.

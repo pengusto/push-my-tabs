@@ -71,8 +71,11 @@ async function startApp(popup) {
   let { window: browserWindow, activeTab, tabs } = context;
   const suggestLayout = () => detection.key ? recommendedAmbiguousLayout(browserWindow, activeTab) : null;
   let detection = await layoutDetection(browserWindow, activeTab, settings);
-  let chosenLayout = detection.confidence === "uncertain" ? suggestLayout() : detection.layout;
-  chosenLayout ??= settings.layoutMode === "auto" ? "horizontal" : settings.layoutMode;
+  function initialChoice() {
+    if (settings.layoutMode !== "auto") return settings.layoutMode;
+    return detection.confidence === "uncertain" ? suggestLayout() : detection.layout;
+  }
+  let chosenLayout = initialChoice();
   let totalTabs = tabs.length;
   try { totalTabs = (await api.windows.getAll({ populate: true })).reduce((sum, win) => sum + (win.tabs?.length ?? 0), 0); } catch { /* Current-window count remains usable. */ }
   if (activeTab?.id) await api.action.setBadgeText({ tabId: activeTab.id, text: "" }).catch(() => {});
@@ -182,7 +185,9 @@ async function startApp(popup) {
   function effectiveLayout() { return settings.layoutMode === "auto" ? detection.layout ?? chosenLayout : settings.layoutMode; }
   function needsConfirmation() { return settings.layoutMode === "auto" && detection.confidence === "uncertain"; }
   function commandLabel(command) {
-    if (COMMANDS.includes(command.name)) return message(ACTIONS[selectedAction(settings, effectiveLayout(), command.name)]);
+    if (COMMANDS.includes(command.name) && effectiveLayout()) {
+      return message(ACTIONS[selectedAction(settings, effectiveLayout(), command.name)]);
+    }
     return recentLabels[command.name] ? message(recentLabels[command.name]) : command.description;
   }
   function recentTabCount() {
@@ -241,8 +246,7 @@ async function startApp(popup) {
   }
   async function redetect() {
     detection = await layoutDetection(browserWindow, activeTab, settings);
-    chosenLayout = settings.layoutMode !== "auto" ? settings.layoutMode : detection.confidence === "uncertain" ? suggestLayout() : detection.layout;
-    chosenLayout ??= "horizontal";
+    chosenLayout = initialChoice();
     renderActions();
     renderLayout();
     renderShortcuts();
@@ -263,7 +267,7 @@ async function startApp(popup) {
       ? message("confirmationSite", new URL(origin).host)
       : hasGeometry ? message("confirmationGeometry") : message("confirmationManual");
     $("#confirmation-auto-help").hidden = !hasGeometry || settings.layoutMode === "auto";
-    $("#remember-layout").disabled = !activeTab;
+    $("#remember-layout").disabled = !activeTab || !chosenLayout;
     renderProfiles();
   }
   for (const input of all('[name="layout-mode"]')) input.addEventListener("change", () => {
@@ -276,11 +280,12 @@ async function startApp(popup) {
   });
   for (const button of all("[data-layout]")) button.addEventListener("click", () => {
     chosenLayout = button.dataset.layout;
-    for (const tile of all("[data-layout]")) tile.setAttribute("aria-pressed", String(tile === button));
+    renderLayout();
   });
   $("#profile-scope").addEventListener("change", renderLayout);
   $("#remember-layout").addEventListener("click", () => {
     const layout = chosenLayout;
+    if (!activeTab || !layout) return;
     const scope = $("#profile-scope").value;
     run(async () => {
       if (origin && detection.key && scope !== "geometry") {

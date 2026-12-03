@@ -32,6 +32,7 @@ async function pageFor(browser, kind, locale, options = {}) {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.addInitScript(({ kind, locale, options, manifest, base }) => {
+    if (options.brave) Object.defineProperty(navigator, "brave", { value: { isBrave: async () => true } });
     const os = options.os ?? "mac";
     const saved = JSON.parse(sessionStorage.getItem("mock-settings") || "null") ?? { locale, layoutMode: "auto", presetId: "adaptive", ...options.saved };
     if (options.poison) saved.siteProfiles = { '<img src=x onerror="globalThis.__injected=true">': { '20:120': 'horizontal' } };
@@ -295,6 +296,29 @@ try {
       assert.equal(await forced.locator('[data-layout="vertical"]').getAttribute('aria-pressed'), 'true', 'a remembered tile becomes the effective layout');
       assert.equal(await forced.locator('[name="layout-mode"][value="auto"]').isChecked(), true);
       await forced.close();
+      if (kind === "chrome") {
+        const braveFixture = await pageFor(browser, kind, "de", { brave: true });
+        const brave = braveFixture.page;
+        await ready(brave);
+        await brave.locator("#confirmation-notice").waitFor({ state: "visible" });
+        assert.equal(await brave.locator("#mapping-preview button:disabled").count(), 4);
+        await view(brave, "layout");
+        assert.equal(await brave.locator("[data-layout][aria-pressed=true]").count(), 0, "no invented choice");
+        assert.equal(await brave.locator("#remember-layout").isDisabled(), true);
+        assert.equal(await brave.locator("#scope-field").isVisible(), false, "Brave uses only global manual settings");
+        assert.equal(await brave.evaluate(() => __saved.layoutMode), "auto");
+        await brave.locator("[data-layout=vertical]").focus();
+        await brave.keyboard.press("Enter");
+        assert.equal(await brave.locator("[data-layout=vertical]").getAttribute("aria-pressed"), "true");
+        assert.equal(await brave.locator("#remember-layout").isEnabled(), true);
+        await brave.locator("#remember-layout").click();
+        await brave.waitForFunction(() => __saved.layoutMode === "vertical");
+        await view(brave, "navigation");
+        assert.equal(await brave.locator("#confirmation-notice").isVisible(), false);
+        assert.deepEqual(await brave.evaluate(() => Object.keys(__saved).sort()), ["layoutMode", "locale", "presetId"]);
+        assert.deepEqual(braveFixture.errors, []);
+        await brave.close();
+      }
       const ambiguous = (await pageFor(browser, kind, 'de', kind === 'firefox' ? { zen: true } : { uncertain: true })).page;
       await ready(ambiguous);
       await ambiguous.locator('#confirmation-notice').waitFor({ state:'visible' });
