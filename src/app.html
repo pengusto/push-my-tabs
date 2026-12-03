@@ -24,6 +24,13 @@
         <option value="all" data-i18n="tabLoopScopeAll"></option>
         <option value="window" data-i18n="tabLoopScopeWindow"></option>
       </select></label>
+      <button id="open-recent-chooser" class="text-button" type="button" data-i18n="recentChooser"></button>
+      <dialog id="recent-chooser" aria-labelledby="recent-chooser-title">
+        <h2 id="recent-chooser-title" data-i18n="recentChooser"></h2>
+        <p id="recent-chooser-status" role="status"></p>
+        <div id="recent-chooser-candidates" class="action-list"></div>
+        <form method="dialog"><button class="text-button" data-i18n="recentChooserCancel"></button></form>
+      </dialog>
       <div id="recent-actions" class="action-list"></div>
       <p id="single-tab-help" class="quiet" data-i18n="singleTabHelp" hidden></p>
       <button id="setup-recent" class="text-button" type="button" data-go="shortcuts" data-group="recent-shortcuts"><span data-icon="edit"></span><span data-i18n="changeShortcuts"></span></button>

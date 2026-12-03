@@ -37,7 +37,7 @@ The adaptive preset maps the four direction commands to your tab layout, so swit
 ## Small actions. Fewer interruptions.
 
 - **Navigate by direction.** Switch tabs or move the active tab with the adaptive preset.
-- **TabLoop.** Switch in last-used order, forward or backward. All windows remain the default; choose Current window in the TabLoop view to stay in the window where you started. Assign the normal cycle shortcut first; quick cycling is optional.
+- **TabLoop.** Switch in last-used order, forward or backward. All windows remain the default; choose Current window in the TabLoop view to stay in the window where you started. Open **Choose recent tab** in the extension popup to browse candidates with ↑/↓, select with Enter or dismiss with Escape. Missing titles are shown as numbered choices; no browsing history is saved. Assign the normal cycle shortcut first; quick cycling is optional.
 - **Keep quick actions close.** Duplicate, pin, mute, jump to the first or last tab, or move a tab to a new window.
 - **Make it yours.** Choose your layout and shortcut assignments. Keep optional commands out of the way until you need them.
 

@@ -114,6 +114,43 @@ try {
         assert.equal(await page.locator('.rail [aria-current="page"]').getAttribute('data-view'), name);
         await shot(page, `${kind}-${name}`);
       }
+      const chooserFixture = await pageFor(browser, kind, "en", { saved: { tabLoopScope: "window" } });
+      const cp = chooserFixture.page;
+      await ready(cp);
+      await cp.evaluate((kind) => {
+        const api = globalThis[kind === "firefox" ? "browser" : "chrome"];
+        __tabs[1].title = "Second";
+        __tabs[1].lastAccessed = 50;
+        __tabs[2].lastAccessed = 20;
+        api.windows.getAll = async () => [{ id: 1, tabs: __tabs }, { id: 2, tabs: [{ id: 40, windowId: 2, title: "Other window", lastAccessed: 100 }] }];
+        api.tabs.get = async id => __tabs.find(tab => tab.id === id) || Promise.reject(Error("closed"));
+        api.tabs.update = async (id, fields) => __messages.push({ id, fields });
+      }, kind);
+      await view(cp, "tabloop");
+      const opener = cp.locator("#open-recent-chooser");
+      const chooser = cp.locator("#recent-chooser");
+      await opener.focus();
+      await cp.keyboard.press("Enter");
+      assert.deepEqual(await chooser.locator(".action-row").allTextContents(), ["Tab 1: Second", "Tab 2"]);
+      assert.equal(await cp.evaluate(() => document.activeElement.textContent), "Tab 1: Second");
+      await cp.keyboard.press("ArrowDown");
+      assert.equal(await cp.evaluate(() => document.activeElement.textContent), "Tab 2");
+      await cp.keyboard.press("Escape");
+      await chooser.waitFor({ state: "hidden" });
+      await cp.waitForFunction(() => document.activeElement.id === "open-recent-chooser");
+      assert.deepEqual(await cp.evaluate(() => __messages), [], "opening, moving focus and cancelling never activates a browser tab");
+      await cp.keyboard.press("Enter");
+      await chooser.waitFor({ state: "visible" });
+      await cp.waitForFunction(() => document.activeElement.textContent === "Tab 1: Second");
+      await cp.evaluate(() => { __tabs[1].windowId = 2; });
+      await cp.keyboard.press("Enter");
+      await chooser.locator("#recent-chooser-status").waitFor({ state: "visible" });
+      assert.match(await chooser.locator("#recent-chooser-status").textContent(), /no longer available/);
+      assert.deepEqual(await cp.evaluate(() => __messages), [], "a candidate that moved windows is not selected");
+      await cp.keyboard.press("Enter");
+      await cp.waitForFunction(() => __closed);
+      assert.deepEqual(await cp.evaluate(() => __messages), [{ id: 3, fields: { active: true } }]);
+      await cp.close();
       assert.equal(await page.locator('#private-status').textContent(), 'Nicht erlaubt');
       if (kind === 'firefox') {
         await page.locator('#private-help').waitFor({ state: 'visible' });

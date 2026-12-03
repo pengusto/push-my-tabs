@@ -115,3 +115,31 @@ export function recommendedAmbiguousLayout(window, activeTab) {
   const sideChrome = window.width - activeTab.width;
   return sideChrome / window.width >= 0.16 ? "vertical" : "horizontal";
 }
+
+// Snapshot only metadata already exposed by the browser. Do not retain titles,
+// URLs, or recent choices once the popup is dismissed.
+export async function listRecentChoices(context, scope) {
+  const { activeTab, window, tabs } = context;
+  const windows = scope === "window" ? [{ id: window.id, tabs }]
+    : await api.windows.getAll({ populate: true }).catch(() => [{ id: window.id, tabs }]);
+  return windows.flatMap(({ id, type, tabs = [] }) =>
+    type && type !== "normal" ? [] : tabs.filter((tab) => tab.id != null && tab.id !== activeTab.id
+      && Boolean(tab.incognito) === Boolean(activeTab.incognito))
+      .map((tab) => ({ id: tab.id, windowId: id, title: tab.title, lastAccessed: tab.lastAccessed ?? 0 })))
+    .sort((a, b) => b.lastAccessed - a.lastAccessed);
+}
+
+export async function activateRecentChoice(context, candidate, scope, isCurrent) {
+  const [{ activeTab, window }, target, settings] = await Promise.all([
+    currentContext(), api.tabs.get(candidate.id).catch(() => null), loadSettings()
+  ]);
+  if (!isCurrent() || window.id !== context.window.id || activeTab?.id !== context.activeTab.id
+    || scope !== settings.tabLoopScope || !target || target.windowId !== candidate.windowId
+    || Boolean(target.incognito) !== Boolean(activeTab.incognito)
+    || (scope === "window" && target.windowId !== window.id)) return false;
+  await api.tabs.update(target.id, { active: true });
+  if (target.windowId !== window.id && isCurrent()) {
+    await api.windows.update(target.windowId, { focused: true });
+  }
+  return true;
+}

@@ -18,6 +18,8 @@ All notable user-facing changes to Push My Tabs are documented here.
 
 ### Added
 
+- Add an optional keyboard-friendly TabLoop chooser inside the extension popup, without requesting additional tab metadata.
+
 - Limit TabLoop to the current window with an optional scope setting.
 
 - Add an optional GitHub Sponsors link in the repository and README translations.

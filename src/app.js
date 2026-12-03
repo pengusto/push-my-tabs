@@ -1,4 +1,4 @@
-import { api, currentContext, isIncognitoAllowed, layoutDetection, loadSettings, recommendedAmbiguousLayout, updateCommandShortcut } from "./api.js";
+import { api, currentContext, isIncognitoAllowed, layoutDetection, loadSettings, listRecentChoices, activateRecentChoice, recommendedAmbiguousLayout, updateCommandShortcut } from "./api.js";
 import { ACTIONS, COMMANDS, HISTORY_COMMANDS, RECENT_TAB_COMMANDS, TAB_ACTION_COMMANDS, TAB_CREATION_COMMANDS, saveSiteLayoutHint, selectedAction, siteProfileKey } from "./layout.js";
 import { initializeI18n, localizeDocument, message } from "./i18n.js";
 import { createTaskRunner, layoutStatusText, recommendedShortcuts } from "./ui.js";
@@ -426,6 +426,73 @@ async function startApp(popup) {
   }
   saveSetting($("#preset"), "presetId");
   $("#tabloop-scope").value = settings.tabLoopScope;
+  const chooserOpen = $("#open-recent-chooser");
+  chooserOpen.hidden = !popup;
+  const chooser = $("#recent-chooser");
+  const chooserStatus = $("#recent-chooser-status");
+  const choices = $("#recent-chooser-candidates");
+  let chooserGeneration = 0;
+  let chooserOpening = false;
+  chooser.addEventListener("close", () => {
+    if (chooser.open) return; // A queued close event may follow an immediate reopen.
+    chooserGeneration++;
+    choices.replaceChildren();
+    chooserStatus.textContent = "";
+    chooserOpen.focus();
+  });
+  chooserOpen.addEventListener("click", async () => {
+    if (chooserOpening || chooser.open) return;
+    chooserOpening = true;
+    try {
+      const current = await currentContext();
+      if (!current.activeTab?.id || current.window.id !== browserWindow.id) return;
+      const scope = (await loadSettings()).tabLoopScope;
+      const candidates = await listRecentChoices(current, scope);
+      const generation = ++chooserGeneration;
+      let selecting = false;
+      const currentRequest = () => chooser.open && generation === chooserGeneration;
+      choices.replaceChildren(...candidates.map((candidate, index) => {
+        const button = document.createElement("button");
+        button.className = "action-row";
+        button.type = "button";
+        const label = message("recentChooserPosition", [String(index + 1)]);
+        button.textContent = candidate.title ? `${label}: ${candidate.title}` : label;
+        button.addEventListener("click", async () => {
+          if (selecting) return;
+          selecting = true;
+          try {
+            if (await activateRecentChoice(current, candidate, scope, currentRequest)) {
+              if (currentRequest()) chooser.close();
+              window.close();
+              return;
+            }
+          } catch { /* A tab may disappear between lookup and activation. */ }
+          if (currentRequest()) {
+            chooserStatus.textContent = message("recentChooserStale");
+            const next = button.nextElementSibling || button.previousElementSibling || chooser.querySelector("form button");
+            button.remove();
+            next.focus();
+          }
+          selecting = false;
+        });
+        return button;
+      }));
+      chooserStatus.textContent = candidates.length ? "" : message("singleTabHelp");
+      chooser.showModal();
+      (choices.firstElementChild || chooser.querySelector("form button")).focus();
+    } catch (error) { console.warn("Could not load TabLoop choices:", error); }
+    finally { chooserOpening = false; }
+  });
+  chooser.addEventListener("keydown", (event) => {
+    if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
+    const buttons = [...choices.children];
+    if (!buttons.length) return;
+    event.preventDefault();
+    const i = buttons.indexOf(document.activeElement);
+    const next = i < 0 ? (event.key === "ArrowDown" ? 0 : buttons.length - 1)
+      : (i + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+    buttons[next].focus();
+  });
   saveSetting($("#tabloop-scope"), "tabLoopScope");
   for (const layout of ["horizontal", "vertical"]) {
     const mapping = $(`[data-mapping="${layout}"]`);
